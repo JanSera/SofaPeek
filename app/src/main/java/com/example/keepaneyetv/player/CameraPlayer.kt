@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +43,10 @@ class CameraPlayer(
 
     private var player: ExoPlayer? = null
     private val framesSinceFirst = AtomicLong()
+    private val awaitSecondFrame = AtomicBoolean(false)
+
+    @Volatile
+    private var firstFrameAtMs = 0L
     private var started = false
     private var released = false
     private var retryPending = false
@@ -127,15 +132,26 @@ class CameraPlayer(
             }
         })
         // Called on the playback thread: only touches the thread-safe watchdog.
-        exo.setVideoFrameMetadataListener { _, _, _, _ ->
+        exo.setVideoFrameMetadataListener { presentationTimeUs, _, _, _ ->
             framesSinceFirst.incrementAndGet()
             watchdog.onFrame()
+            if (awaitSecondFrame.compareAndSet(true, false)) {
+                val waitMs = SystemClock.elapsedRealtime() - firstFrameAtMs
+                val ptsMs = presentationTimeUs / 1000
+                mainHandler.post {
+                    if (exo === player) {
+                        Log.i(TAG, "second frame waitMs=$waitMs ptsMs=$ptsMs posMs=${exo.currentPosition}")
+                    }
+                }
+            }
         }
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 if (exo !== player) return
                 mainHandler.removeCallbacks(connectTimeout)
                 framesSinceFirst.set(0)
+                firstFrameAtMs = SystemClock.elapsedRealtime()
+                awaitSecondFrame.set(true)
                 watchdog.reset()
                 policy.onPlaying()
                 _state.value = ConnectionState.Playing

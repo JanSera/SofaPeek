@@ -14,6 +14,8 @@ object PlayerConstants {
 
     // No new video frame for this long while playing counts as a failure.
     const val STALL_TIMEOUT_MS = 5_000L
+    // Until the first frame after the first rendered frame: above the camera's 15 s GOP.
+    const val FIRST_FRAME_GRACE_MS = 20_000L
     const val STALL_CHECK_INTERVAL_MS = 1_000L
 
     // Connecting with no first frame for this long counts as a failure.

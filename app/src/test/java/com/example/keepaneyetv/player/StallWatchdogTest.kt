@@ -6,22 +6,33 @@ import org.junit.Test
 
 class StallWatchdogTest {
     private var now = 1_000L
-    private val watchdog = StallWatchdog({ now }, timeoutMs = 5_000)
+    private val watchdog = StallWatchdog({ now }, timeoutMs = 5_000, firstFrameGraceMs = 20_000)
 
     @Test
-    fun notStalledBeforeTimeout() {
-        now += 4_999
+    fun noStallBeforeGraceWithoutFrame() {
+        now += 19_999
         assertFalse(watchdog.isStalled())
     }
 
     @Test
-    fun stalledAfterTimeout() {
-        now += 5_000
+    fun stallAtGraceWithoutFrame() {
+        now += 20_000
         assertTrue(watchdog.isStalled())
     }
 
     @Test
-    fun onFrameResets() {
+    fun afterFrameStallsTimeoutAfterLastFrame() {
+        now += 10_000
+        watchdog.onFrame()
+        now += 4_999
+        assertFalse(watchdog.isStalled())
+        now += 1
+        assertTrue(watchdog.isStalled())
+    }
+
+    @Test
+    fun nextFrameRestartsTimeout() {
+        watchdog.onFrame()
         now += 4_000
         watchdog.onFrame()
         now += 4_999
@@ -31,12 +42,14 @@ class StallWatchdogTest {
     }
 
     @Test
-    fun resetResets() {
-        now += 6_000
+    fun resetRearmsGrace() {
+        watchdog.onFrame()
+        now += 5_000
         assertTrue(watchdog.isStalled())
         watchdog.reset()
+        now += 19_999
         assertFalse(watchdog.isStalled())
-        now += 5_000
+        now += 1
         assertTrue(watchdog.isStalled())
     }
 }
