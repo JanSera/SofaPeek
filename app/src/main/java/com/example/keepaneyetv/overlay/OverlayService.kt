@@ -4,25 +4,25 @@ import android.app.Notification
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.MediaCodecList
 import android.os.IBinder
 import android.util.Log
-import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import com.example.keepaneyetv.BuildConfig
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.app.App
+import com.example.keepaneyetv.player.CameraPlayer
+import com.example.keepaneyetv.player.ConnectionState
 import com.example.keepaneyetv.player.PlayerConstants
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class OverlayService : Service() {
-    private var player: ExoPlayer? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var player: CameraPlayer? = null
     private var window: OverlayWindow? = null
 
     override fun onCreate() {
@@ -62,62 +62,23 @@ class OverlayService : Service() {
         return START_NOT_STICKY
     }
 
-    @OptIn(UnstableApi::class)
     private fun startPlayback(url: String, forceTcp: Boolean, stream: String) {
-        logDecoderInstances()
         Log.i(TAG, "start transport=${if (forceTcp) "TCP" else "UDP"} stream=$stream")
         val overlay = OverlayWindow(this).also { it.show() }
         window = overlay
-        val exo = ExoPlayer.Builder(this).build()
-        exo.volume = 0f
-        exo.setVideoTextureView(overlay.textureView)
-        exo.addAnalyticsListener(object : AnalyticsListener {
-            override fun onVideoDecoderInitialized(
-                eventTime: AnalyticsListener.EventTime,
-                decoderName: String,
-                initializedTimestampMs: Long,
-                initializationDurationMs: Long,
-            ) {
-                Log.i(TAG, "video decoder init: $decoderName ($initializationDurationMs ms)")
-            }
-
-            override fun onDroppedVideoFrames(
-                eventTime: AnalyticsListener.EventTime,
-                droppedFrames: Int,
-                elapsedMs: Long,
-            ) {
-                Log.i(TAG, "dropped frames: $droppedFrames in $elapsedMs ms")
-            }
-
-            override fun onPlayerError(
-                eventTime: AnalyticsListener.EventTime,
-                error: PlaybackException,
-            ) {
-                // Only the error code name: the message may contain the URL.
-                Log.e(TAG, "player error: ${error.errorCodeName}")
-                releaseAll()
-                stopSelf()
-            }
-        })
-        val source = RtspMediaSource.Factory()
-            .setForceUseRtpTcp(forceTcp)
-            .createMediaSource(MediaItem.fromUri(url))
-        exo.setMediaSource(source)
-        exo.prepare()
-        exo.playWhenReady = true
-        player = exo
-    }
-
-    private fun logDecoderInstances() {
-        for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
-            if (info.isEncoder) continue
-            for (type in info.supportedTypes) {
-                if (type == "video/avc" || type == "video/hevc") {
-                    val max = info.getCapabilitiesForType(type).maxSupportedInstances
-                    Log.i(TAG, "decoder ${info.name} $type maxInstances=$max")
+        val cam = CameraPlayer(this, overlay.textureView, url, forceTcp)
+        scope.launch {
+            cam.state.collect { state ->
+                when (state) {
+                    ConnectionState.Connecting -> Log.i(TAG, "state=Connecting")
+                    ConnectionState.Playing -> Log.i(TAG, "state=Playing")
+                    is ConnectionState.Offline ->
+                        Log.i(TAG, "state=Offline error=${state.error} attempt=${state.attempt}")
                 }
             }
         }
+        cam.start()
+        player = cam
     }
 
     private fun buildNotification(): Notification =
@@ -136,6 +97,7 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         releaseAll()
+        scope.cancel()
         running = false
         super.onDestroy()
     }
