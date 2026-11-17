@@ -53,6 +53,10 @@ class CameraPlayer(
     private var player: ExoPlayer? = null
     private val framesSinceFirst = AtomicLong()
     private val awaitSecondFrame = AtomicBoolean(false)
+    private val awaitKeyframePts = AtomicBoolean(true)
+
+    @Volatile
+    private var keyframePtsUs = -1L
 
     @Volatile
     private var firstFrameAtMs = 0L
@@ -178,9 +182,13 @@ class CameraPlayer(
             }
         })
         // Called on the playback thread: only touches the thread-safe watchdog.
+        awaitKeyframePts.set(true)
+        awaitSecondFrame.set(false)
+        keyframePtsUs = -1L
         exo.setVideoFrameMetadataListener { presentationTimeUs, _, _, _ ->
             framesSinceFirst.incrementAndGet()
             watchdog.onFrame()
+            if (awaitKeyframePts.compareAndSet(true, false)) keyframePtsUs = presentationTimeUs
             if (awaitSecondFrame.compareAndSet(true, false)) {
                 val waitMs = SystemClock.elapsedRealtime() - firstFrameAtMs
                 val ptsMs = presentationTimeUs / 1000
@@ -207,6 +215,13 @@ class CameraPlayer(
                 mainHandler.postDelayed(lagLog, PlayerConstants.LAG_LOG_INTERVAL_MS)
                 mainHandler.removeCallbacks(catchUp)
                 mainHandler.post(catchUp)
+                val pts = keyframePtsUs
+                if (pts > 0) {
+                    keyframePtsUs = -1L
+                    val lag = exo.bufferedPosition - exo.currentPosition
+                    Log.i(TAG, "jump to keyframe ms=${pts / 1000} lag before=$lag")
+                    exo.seekTo(pts / 1000)
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
