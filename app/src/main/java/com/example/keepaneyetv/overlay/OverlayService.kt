@@ -2,39 +2,86 @@ package com.example.keepaneyetv.overlay
 
 import android.app.Notification
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.media.MediaCodecList
+import android.hardware.display.DisplayManager
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
+import android.view.Display
 import android.view.WindowManager
-import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import androidx.core.content.ContextCompat
 import com.example.keepaneyetv.BuildConfig
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.app.App
+import com.example.keepaneyetv.player.CameraPlayer
+import com.example.keepaneyetv.player.ConnectionState
 import com.example.keepaneyetv.player.PlayerConstants
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class OverlayService : Service() {
-    private var player: ExoPlayer? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var player: CameraPlayer? = null
     private var window: OverlayWindow? = null
+    private var stopping = false
+    private var stateJob: Job? = null
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) stopOnce("screen off via broadcast")
+        }
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != Display.DEFAULT_DISPLAY) return
+            val display = getSystemService(DisplayManager::class.java)?.getDisplay(displayId)
+            if (display?.state == Display.STATE_OFF) stopOnce("screen off via display state")
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         running = true
+        // NOT_EXPORTED: ContextCompat requires one of the two flags; system broadcasts still arrive.
+        ContextCompat.registerReceiver(
+            this,
+            screenOffReceiver,
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        getSystemService(DisplayManager::class.java)
+            ?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+    }
+
+    private fun stopOnce(reason: String) {
+        if (stopping) return
+        stopping = true
+        Log.i(TAG, reason)
+        releaseAll()
+        stopSelf()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            releaseAll()
-            stopSelf()
+            if (!stopping) {
+                stopping = true
+                releaseAll()
+                stopSelf()
+            }
             return START_NOT_STICKY
         }
         // First call on the start path: the OS requires startForeground shortly after start.
@@ -63,9 +110,7 @@ class OverlayService : Service() {
         return START_NOT_STICKY
     }
 
-    @OptIn(UnstableApi::class)
     private fun startPlayback(url: String, forceTcp: Boolean, stream: String) {
-        logDecoderInstances()
         Log.i(TAG, "start transport=${if (forceTcp) "TCP" else "UDP"} stream=$stream")
         val overlay = OverlayWindow(this)
         try {
@@ -82,56 +127,21 @@ class OverlayService : Service() {
             return
         }
         window = overlay
-        val exo = ExoPlayer.Builder(this).build()
-        exo.volume = 0f
-        exo.setVideoTextureView(overlay.textureView)
-        exo.addAnalyticsListener(object : AnalyticsListener {
-            override fun onVideoDecoderInitialized(
-                eventTime: AnalyticsListener.EventTime,
-                decoderName: String,
-                initializedTimestampMs: Long,
-                initializationDurationMs: Long,
-            ) {
-                Log.i(TAG, "video decoder init: $decoderName ($initializationDurationMs ms)")
-            }
-
-            override fun onDroppedVideoFrames(
-                eventTime: AnalyticsListener.EventTime,
-                droppedFrames: Int,
-                elapsedMs: Long,
-            ) {
-                Log.i(TAG, "dropped frames: $droppedFrames in $elapsedMs ms")
-            }
-
-            override fun onPlayerError(
-                eventTime: AnalyticsListener.EventTime,
-                error: PlaybackException,
-            ) {
-                // Only the error code name: the message may contain the URL.
-                Log.e(TAG, "player error: ${error.errorCodeName}")
-                releaseAll()
-                stopSelf()
-            }
-        })
-        val source = RtspMediaSource.Factory()
-            .setForceUseRtpTcp(forceTcp)
-            .createMediaSource(MediaItem.fromUri(url))
-        exo.setMediaSource(source)
-        exo.prepare()
-        exo.playWhenReady = true
-        player = exo
-    }
-
-    private fun logDecoderInstances() {
-        for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
-            if (info.isEncoder) continue
-            for (type in info.supportedTypes) {
-                if (type == "video/avc" || type == "video/hevc") {
-                    val max = info.getCapabilitiesForType(type).maxSupportedInstances
-                    Log.i(TAG, "decoder ${info.name} $type maxInstances=$max")
+        val fallback = if (stream == "main") BuildConfig.DEV_CAMERA_URL_SUB.ifBlank { null } else null
+        val cam = CameraPlayer(this, overlay.textureView, url, forceTcp, fallback)
+        stateJob = scope.launch {
+            cam.state.collect { state ->
+                overlay.render(state)
+                when (state) {
+                    ConnectionState.Connecting -> Log.i(TAG, "state=Connecting")
+                    ConnectionState.Playing -> Log.i(TAG, "state=Playing")
+                    is ConnectionState.Offline ->
+                        Log.i(TAG, "state=Offline error=${state.error} attempt=${state.attempt}")
                 }
             }
         }
+        cam.start()
+        player = cam
     }
 
     private fun buildNotification(): Notification =
@@ -142,6 +152,8 @@ class OverlayService : Service() {
             .build()
 
     private fun releaseAll() {
+        stateJob?.cancel()
+        stateJob = null
         player?.release()
         player = null
         window?.hide()
@@ -149,7 +161,10 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(screenOffReceiver)
+        getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
         releaseAll()
+        scope.cancel()
         running = false
         super.onDestroy()
     }

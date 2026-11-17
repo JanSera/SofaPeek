@@ -1,36 +1,32 @@
 package com.example.keepaneyetv.ui.theme
 
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Typography
+import com.example.keepaneyetv.R
 
-// Set of Material typography styles to start with
+val InterFamily = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+)
+
+private fun inter(size: Float, weight: FontWeight) =
+    TextStyle(fontFamily = InterFamily, fontWeight = weight, fontSize = size.sp)
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 val Typography = Typography(
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.5.sp
-    )
-    /* Other default text styles to override
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = 0.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp
-    )
-    */
+    headlineLarge = inter(30f, FontWeight.SemiBold),
+    titleLarge = inter(18f, FontWeight.SemiBold),
+    bodyLarge = inter(13.5f, FontWeight.Normal),
+    bodyMedium = inter(13f, FontWeight.Normal),
+    labelLarge = inter(13f, FontWeight.SemiBold),
+    labelMedium = inter(10.5f, FontWeight.SemiBold),
+    labelSmall = inter(9f, FontWeight.Normal),
 )
+
+val KaeCodeStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp)

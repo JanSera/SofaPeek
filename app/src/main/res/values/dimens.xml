@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Overlay and focus dimensions. Design px x 0.75 = dp (docs/design/UI_SPEC.md section 1). -->
+<resources>
+    <dimen name="kae_overlay_radius">14dp</dimen>
+    <dimen name="kae_overlay_stroke">0.75dp</dimen>
+    <dimen name="kae_overlay_pill_inset">9dp</dimen>
+    <dimen name="kae_status_dot_size">6dp</dimen>
+    <dimen name="kae_footer_padding_vertical">7.5dp</dimen>
+    <dimen name="kae_footer_padding_horizontal">10.5dp</dimen>
+    <dimen name="kae_footer_gap">9dp</dimen>
+    <dimen name="kae_icon_size_small">12dp</dimen>
+    <dimen name="kae_icon_size_large">24dp</dimen>
+    <dimen name="kae_focus_border">2dp</dimen>
+    <dimen name="kae_selected_border">1dp</dimen>
+    <dimen name="kae_overlay_name_text_size">10sp</dimen>
+    <dimen name="kae_overlay_caption_text_size">9sp</dimen>
+    <dimen name="kae_overlay_offline_title_text_size">11.5sp</dimen>
+    <dimen name="kae_pill_padding_vertical">4.5dp</dimen>
+    <dimen name="kae_pill_padding_horizontal">7.5dp</dimen>
+    <dimen name="kae_pill_gap">6dp</dimen>
+    <dimen name="kae_offline_gap">7.5dp</dimen>
+</resources>

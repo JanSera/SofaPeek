@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mirror of ui/theme/Color.kt. Change both. Tokens: docs/design/UI_SPEC.md section 2. -->
+<resources>
+    <color name="kae_bg">#FF14171C</color>
+    <color name="kae_bg_deep">#FF0E1013</color>
+    <color name="kae_surface">#FF1C2026</color>
+    <color name="kae_surface_menu">#FF1A1E24</color>
+    <color name="kae_surface_control">#FF242930</color>
+    <color name="kae_overlay_card">#EB101216</color>
+    <color name="kae_overlay_pill">#BF101216</color>
+    <color name="kae_video_placeholder">#FF2B3038</color>
+    <color name="kae_video_offline">#FF1F2329</color>
+    <color name="kae_stroke">#1AFFFFFF</color>
+    <color name="kae_stroke_strong">#24FFFFFF</color>
+    <color name="kae_text">#FFF2F4F7</color>
+    <color name="kae_text_body">#FFC9CED6</color>
+    <color name="kae_text_list">#FFE2E5EA</color>
+    <color name="kae_text_muted">#FFB4BAC4</color>
+    <color name="kae_text_faint">#FF8A929D</color>
+    <color name="kae_accent">#FF7FD8C9</color>
+    <color name="kae_accent_soft">#FFA8E8DD</color>
+    <color name="kae_on_accent">#FF0E1A18</color>
+    <color name="kae_selected_fill">#FF2E4A47</color>
+    <color name="kae_live">#FF5FD39A</color>
+    <color name="kae_event">#FFF2B46D</color>
+    <color name="kae_on_event">#FF1A1408</color>
+    <color name="kae_offline">#FFE9A06B</color>
+    <color name="kae_offline_text">#FFF3C29F</color>
+    <color name="kae_warn_bg">#FF2A2620</color>
+    <color name="kae_warn_text">#FFF3D9C4</color>
+    <color name="kae_vu_inactive">#FF3A414B</color>
+</resources>
