@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,15 +52,30 @@ class CameraPlayer(
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
     private var player: ExoPlayer? = null
-    private val framesSinceFirst = AtomicLong()
-    private val awaitSecondFrame = AtomicBoolean(false)
-    private val awaitKeyframePts = AtomicBoolean(true)
 
-    @Volatile
-    private var keyframePtsUs = -1L
+    /**
+     * State of one ExoPlayer instance. Playback-thread callbacks capture their own Attempt and
+     * stop acting once it is inactive, so a released player cannot touch the next one.
+     */
+    private class Attempt {
+        @Volatile
+        var active = true
+        val framesSinceFirst = AtomicLong()
+        val awaitSecondFrame = AtomicBoolean(false)
+        val awaitKeyframePts = AtomicBoolean(true)
 
-    @Volatile
-    private var firstFrameAtMs = 0L
+        @Volatile
+        var keyframePtsUs = -1L
+
+        @Volatile
+        var firstFrameAtMs = 0L
+
+        // Main thread only: onRenderedFirstFrame fires again after the keyframe seek.
+        var firstFrameHandled = false
+        var frameListener: VideoFrameMetadataListener? = null
+    }
+
+    private var attempt: Attempt? = null
     private val liveCatchUp = LiveCatchUp(
         PlayerConstants.LIVE_TARGET_LAG_MS,
         PlayerConstants.LIVE_RESUME_LAG_MS,
@@ -80,7 +96,7 @@ class CameraPlayer(
         override fun run() {
             if (released || _state.value != ConnectionState.Playing) return
             if (watchdog.isStalled()) {
-                Log.w(TAG, "stall framesSinceFirst=${framesSinceFirst.get()}")
+                Log.w(TAG, "stall framesSinceFirst=${attempt?.framesSinceFirst?.get()}")
                 fail(CameraError.Unreachable)
             } else {
                 mainHandler.postDelayed(this, PlayerConstants.STALL_CHECK_INTERVAL_MS)
@@ -181,31 +197,35 @@ class CameraPlayer(
                 Log.i(TAG, "dropped frames: $droppedFrames in $elapsedMs ms")
             }
         })
-        // Called on the playback thread: only touches the thread-safe watchdog.
-        awaitKeyframePts.set(true)
-        awaitSecondFrame.set(false)
-        keyframePtsUs = -1L
-        exo.setVideoFrameMetadataListener { presentationTimeUs, _, _, _ ->
-            framesSinceFirst.incrementAndGet()
+        // Called on the playback thread: only touches this attempt and the thread-safe watchdog.
+        val a = Attempt()
+        val frameListener = VideoFrameMetadataListener { presentationTimeUs, _, _, _ ->
+            if (!a.active) return@VideoFrameMetadataListener
+            a.framesSinceFirst.incrementAndGet()
             watchdog.onFrame()
-            if (awaitKeyframePts.compareAndSet(true, false)) keyframePtsUs = presentationTimeUs
-            if (awaitSecondFrame.compareAndSet(true, false)) {
-                val waitMs = SystemClock.elapsedRealtime() - firstFrameAtMs
+            if (a.awaitKeyframePts.compareAndSet(true, false)) a.keyframePtsUs = presentationTimeUs
+            if (a.awaitSecondFrame.compareAndSet(true, false)) {
+                val waitMs = SystemClock.elapsedRealtime() - a.firstFrameAtMs
                 val ptsMs = presentationTimeUs / 1000
                 mainHandler.post {
-                    if (exo === player) {
+                    if (a.active && exo === player) {
                         Log.i(TAG, "second frame waitMs=$waitMs ptsMs=$ptsMs posMs=${exo.currentPosition}")
                     }
                 }
             }
         }
+        a.frameListener = frameListener
+        exo.addVideoFrameMetadataListener(frameListener)
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
-                if (exo !== player) return
+                if (exo !== player || !a.active) return
+                // Renderer reset after the keyframe seek reports a first frame again: ignore it.
+                if (a.firstFrameHandled) return
+                a.firstFrameHandled = true
                 mainHandler.removeCallbacks(connectTimeout)
-                framesSinceFirst.set(0)
-                firstFrameAtMs = SystemClock.elapsedRealtime()
-                awaitSecondFrame.set(true)
+                a.framesSinceFirst.set(0)
+                a.firstFrameAtMs = SystemClock.elapsedRealtime()
+                a.awaitSecondFrame.set(true)
                 watchdog.reset()
                 policy.onPlaying()
                 _state.value = ConnectionState.Playing
@@ -215,12 +235,18 @@ class CameraPlayer(
                 mainHandler.postDelayed(lagLog, PlayerConstants.LAG_LOG_INTERVAL_MS)
                 mainHandler.removeCallbacks(catchUp)
                 mainHandler.post(catchUp)
-                val pts = keyframePtsUs
+                val pts = a.keyframePtsUs
                 if (pts > 0) {
-                    keyframePtsUs = -1L
-                    val lag = exo.bufferedPosition - exo.currentPosition
-                    Log.i(TAG, "jump to keyframe ms=${pts / 1000} lag before=$lag")
-                    exo.seekTo(pts / 1000)
+                    a.keyframePtsUs = -1L
+                    // Only when the keyframe is clearly ahead: never seek backwards or out of the buffer.
+                    val aheadMs = pts / 1000 - exo.currentPosition
+                    if (aheadMs > PlayerConstants.KEYFRAME_JUMP_MIN_MS) {
+                        val lag = exo.bufferedPosition - exo.currentPosition
+                        Log.i(TAG, "jump to keyframe ms=${pts / 1000} lag before=$lag")
+                        exo.seekTo(pts / 1000)
+                    } else {
+                        Log.i(TAG, "no keyframe jump aheadMs=$aheadMs")
+                    }
                 }
             }
 
@@ -263,6 +289,7 @@ class CameraPlayer(
             .createMediaSource(MediaItem.fromUri(currentUrl))
         exo.setMediaSource(source)
         player = exo
+        attempt = a
         exo.prepare()
         exo.playWhenReady = true
         mainHandler.removeCallbacks(connectTimeout)
@@ -289,6 +316,11 @@ class CameraPlayer(
         // Clear the field first so callbacks fired from release() are seen as stale.
         val old = player
         player = null
+        attempt?.let { a ->
+            a.active = false
+            a.frameListener?.let { old?.removeVideoFrameMetadataListener(it) }
+        }
+        attempt = null
         old?.release()
     }
 

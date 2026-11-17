@@ -25,6 +25,7 @@ import com.example.keepaneyetv.player.ConnectionState
 import com.example.keepaneyetv.player.PlayerConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -34,6 +35,7 @@ class OverlayService : Service() {
     private var player: CameraPlayer? = null
     private var window: OverlayWindow? = null
     private var stopping = false
+    private var stateJob: Job? = null
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -127,7 +129,7 @@ class OverlayService : Service() {
         window = overlay
         val fallback = if (stream == "main") BuildConfig.DEV_CAMERA_URL_SUB.ifBlank { null } else null
         val cam = CameraPlayer(this, overlay.textureView, url, forceTcp, fallback)
-        scope.launch {
+        stateJob = scope.launch {
             cam.state.collect { state ->
                 overlay.render(state)
                 when (state) {
@@ -150,6 +152,8 @@ class OverlayService : Service() {
             .build()
 
     private fun releaseAll() {
+        stateJob?.cancel()
+        stateJob = null
         player?.release()
         player = null
         window?.hide()

@@ -14,6 +14,7 @@ import com.example.keepaneyetv.player.ConnectionState
 
 /** Status pill: dot + camera name + state text (UI_SPEC 4.1, 4.4). */
 class StatusBadgeView(context: Context) : LinearLayout(context) {
+    private val pillShape = GradientDrawable()
     private val dot = View(context)
     private val dotShape = GradientDrawable().apply { shape = GradientDrawable.OVAL }
     private val name = TextView(context)
@@ -22,14 +23,11 @@ class StatusBadgeView(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        val d = resources.displayMetrics.density
         val padH = resources.getDimensionPixelSize(R.dimen.kae_pill_padding_horizontal)
         val padV = resources.getDimensionPixelSize(R.dimen.kae_pill_padding_vertical)
         setPadding(padH, padV, padH, padV)
-        background = GradientDrawable().apply {
-            cornerRadius = 999f * d
-            setColor(ContextCompat.getColor(context, R.color.kae_overlay_pill))
-        }
+        background = pillShape
+        pillShape.setColor(ContextCompat.getColor(context, R.color.kae_overlay_pill))
         dot.background = dotShape
         val dotSize = resources.getDimensionPixelSize(R.dimen.kae_status_dot_size)
         addView(dot, LayoutParams(dotSize, dotSize))
@@ -50,6 +48,11 @@ class StatusBadgeView(context: Context) : LinearLayout(context) {
         }
         addView(stateText, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = gap })
         render(ConnectionState.Connecting)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        pillShape.cornerRadius = h / 2f
     }
 
     fun render(state: ConnectionState) {

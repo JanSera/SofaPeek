@@ -26,7 +26,7 @@ class OfflineView(context: Context) : LinearLayout(context) {
     private val tick = object : Runnable {
         override fun run() {
             updateCountdown()
-            if (retryAtMs != null) handler.postDelayed(this, TICK_MS)
+            if (retryAtMs != null && isAttachedToWindow) handler.postDelayed(this, TICK_MS)
         }
     }
 
@@ -65,7 +65,7 @@ class OfflineView(context: Context) : LinearLayout(context) {
         attempt = state.attempt
         handler.removeCallbacks(tick)
         updateCountdown()
-        if (retryAtMs != null) handler.postDelayed(tick, TICK_MS)
+        if (retryAtMs != null && isAttachedToWindow) handler.postDelayed(tick, TICK_MS)
     }
 
     fun stopTicking() {

@@ -17,7 +17,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.player.ConnectionState
-import kotlin.math.roundToInt
 
 class OverlayWindow(private val context: Context) {
     val textureView = TextureView(context)
@@ -48,8 +47,8 @@ class OverlayWindow(private val context: Context) {
 
     init {
         val metrics = context.resources.displayMetrics
-        // Design 1 px border = 0.75 dp; at least one device pixel.
-        val stroke = (metrics.density * 0.75f).roundToInt().coerceAtLeast(1)
+        // Design 1 px border = 0.75 dp; getDimensionPixelSize gives at least one device pixel.
+        val stroke = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_stroke)
         root.background = GradientDrawable().apply {
             cornerRadius = context.resources.getDimension(R.dimen.kae_overlay_radius)
             setColor(ContextCompat.getColor(context, R.color.kae_overlay_card))
@@ -77,6 +76,7 @@ class OverlayWindow(private val context: Context) {
     }
 
     fun render(state: ConnectionState) {
+        if (!added) return
         badge.render(state)
         // The texture view stays visible: a hidden TextureView gets no surface and never renders.
         // Opaque views above it hide the video until the first frame and while offline.

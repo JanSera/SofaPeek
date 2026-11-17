@@ -31,4 +31,7 @@ object PlayerConstants {
     const val LIVE_RESUME_LAG_MS = 2_000L
     const val CATCH_UP_SPEED = 2f
     const val CATCH_UP_CHECK_MS = 200L
+
+    // Jump to the first keyframe only when it is more than this far ahead of the position.
+    const val KEYFRAME_JUMP_MIN_MS = 800L
 }
