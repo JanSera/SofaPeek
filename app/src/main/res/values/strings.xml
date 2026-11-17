@@ -3,9 +3,9 @@
     <string name="onboarding_step_label">Step 1 of 2</string>
     <string name="onboarding_title">Let Keep an Eye show over other apps</string>
     <string name="onboarding_body">The camera window floats on top of Netflix, YouTube or live TV. Android needs your permission for that once.</string>
-    <string name="onboarding_step_1">Select &lt;b>Open settings&lt;/b>.</string>
-    <string name="onboarding_step_2">Find &lt;b>Keep an Eye&lt;/b> and turn on &lt;b>Allow display over other apps&lt;/b>.</string>
-    <string name="onboarding_step_3">Press Back to return here.</string>
+    <string name="onboarding_step_1">1. Select &lt;b>Open settings&lt;/b>.</string>
+    <string name="onboarding_step_2">2. Find &lt;b>Keep an Eye&lt;/b> and turn on &lt;b>Allow display over other apps&lt;/b>.</string>
+    <string name="onboarding_step_3">3. Press Back to return here.</string>
     <string name="permission_open_settings">Open settings</string>
     <string name="permission_check_again">Check again</string>
     <string name="permission_panel_title">Can\'t find the setting?</string>

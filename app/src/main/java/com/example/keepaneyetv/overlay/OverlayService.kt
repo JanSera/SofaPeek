@@ -7,6 +7,7 @@ import android.content.pm.ServiceInfo
 import android.media.MediaCodecList
 import android.os.IBinder
 import android.util.Log
+import android.view.WindowManager
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -66,7 +67,20 @@ class OverlayService : Service() {
     private fun startPlayback(url: String, forceTcp: Boolean, stream: String) {
         logDecoderInstances()
         Log.i(TAG, "start transport=${if (forceTcp) "TCP" else "UDP"} stream=$stream")
-        val overlay = OverlayWindow(this).also { it.show() }
+        val overlay = OverlayWindow(this)
+        try {
+            overlay.show()
+        } catch (e: WindowManager.BadTokenException) {
+            Log.e(TAG, "overlay window refused: bad token")
+            releaseAll()
+            stopSelf()
+            return
+        } catch (e: SecurityException) {
+            Log.e(TAG, "overlay window refused: permission missing")
+            releaseAll()
+            stopSelf()
+            return
+        }
         window = overlay
         val exo = ExoPlayer.Builder(this).build()
         exo.volume = 0f
