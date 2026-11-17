@@ -1,3 +1,10 @@
 <resources>
     <string name="app_name">Keep an Eye TV</string>
+    <string name="permission_title">Allow display over other apps</string>
+    <string name="permission_body">Keep an Eye TV shows the camera in a small window on top of other apps. Android needs your permission for this.</string>
+    <string name="permission_open_settings">Open settings</string>
+    <string name="permission_settings_failed">This TV has no settings screen for this permission. Use the adb command below.</string>
+    <string name="permission_adb_hint">Alternative: run this command on a computer connected with adb.</string>
+    <string name="permission_adb_command">adb shell appops set com.example.keepaneyetv SYSTEM_ALERT_WINDOW allow</string>
+    <string name="permission_ok">Permission OK</string>
 </resources>
