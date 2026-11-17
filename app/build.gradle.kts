@@ -16,7 +16,7 @@ fun devProp(key: String): String =
 
 android {
     namespace = "com.example.keepaneyetv"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.example.keepaneyetv"

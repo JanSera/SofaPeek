@@ -1,0 +1,67 @@
+package com.example.keepaneyetv.overlay
+
+import android.content.Context
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
+import com.example.keepaneyetv.R
+import com.example.keepaneyetv.player.ConnectionState
+
+/** Status pill: dot + camera name + state text (UI_SPEC 4.1, 4.4). */
+class StatusBadgeView(context: Context) : LinearLayout(context) {
+    private val pillShape = GradientDrawable()
+    private val dot = View(context)
+    private val dotShape = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+    private val name = TextView(context)
+    private val stateText = TextView(context)
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        val padH = resources.getDimensionPixelSize(R.dimen.kae_pill_padding_horizontal)
+        val padV = resources.getDimensionPixelSize(R.dimen.kae_pill_padding_vertical)
+        setPadding(padH, padV, padH, padV)
+        background = pillShape
+        pillShape.setColor(ContextCompat.getColor(context, R.color.kae_overlay_pill))
+        dot.background = dotShape
+        val dotSize = resources.getDimensionPixelSize(R.dimen.kae_status_dot_size)
+        addView(dot, LayoutParams(dotSize, dotSize))
+        val gap = resources.getDimensionPixelSize(R.dimen.kae_pill_gap)
+        name.apply {
+            text = context.getString(R.string.overlay_camera_name_default)
+            typeface = ResourcesCompat.getFont(context, R.font.inter_semibold)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_name_text_size))
+            setTextColor(ContextCompat.getColor(context, R.color.kae_text))
+            includeFontPadding = false
+        }
+        addView(name, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = gap })
+        stateText.apply {
+            typeface = ResourcesCompat.getFont(context, R.font.inter)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_caption_text_size))
+            setTextColor(ContextCompat.getColor(context, R.color.kae_text_muted))
+            includeFontPadding = false
+        }
+        addView(stateText, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = gap })
+        render(ConnectionState.Connecting)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        pillShape.cornerRadius = h / 2f
+    }
+
+    fun render(state: ConnectionState) {
+        val (color, label) = when (state) {
+            ConnectionState.Connecting -> R.color.kae_text_muted to R.string.overlay_state_connecting
+            ConnectionState.Playing -> R.color.kae_live to R.string.overlay_state_live
+            is ConnectionState.Offline -> R.color.kae_offline to R.string.overlay_state_offline
+        }
+        dotShape.setColor(ContextCompat.getColor(context, color))
+        stateText.setText(label)
+    }
+}
