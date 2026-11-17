@@ -80,7 +80,14 @@ class OverlayService : Service() {
     private var appOps: AppOpsManager? = null
     private val overlayOpListener = AppOpsManager.OnOpChangedListener { _, _ ->
         handler.post {
-            if (!stopping && !Settings.canDrawOverlays(this)) stopOnce("overlay permission lost")
+            if (!stopping && !Settings.canDrawOverlays(this)) {
+                stopOnce("overlay permission lost")
+            } else {
+                // Re-check once: the op change can arrive before the permission state settles.
+                handler.postDelayed({
+                    if (!stopping && !Settings.canDrawOverlays(this)) stopOnce("overlay permission lost")
+                }, PERMISSION_RECHECK_MS)
+            }
         }
     }
 
@@ -119,9 +126,13 @@ class OverlayService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_APPLY_LAYOUT) {
+            if (window == null) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
             if (BuildConfig.DEBUG) {
-                corner = parseCorner(intent.getStringExtra(EXTRA_CORNER)) ?: corner
-                size = parseSize(intent.getStringExtra(EXTRA_SIZE)) ?: size
+                corner = parseCorner(intent.getStringExtra(EXTRA_CORNER), "keeping current") ?: corner
+                size = parseSize(intent.getStringExtra(EXTRA_SIZE), "keeping current") ?: size
                 window?.applyLayout(corner, size)
                 if (intent.hasExtra(EXTRA_DOT)) applyDot(intent.getBooleanExtra(EXTRA_DOT, false))
             }
@@ -267,7 +278,7 @@ class OverlayService : Service() {
         }
     }
 
-    private fun parseCorner(value: String?): OverlayCorner? {
+    private fun parseCorner(value: String?, fallback: String = "using default"): OverlayCorner? {
         if (value == null) return null
         return when (value) {
             "TL" -> OverlayCorner.TOP_LEFT
@@ -275,20 +286,20 @@ class OverlayService : Service() {
             "BL" -> OverlayCorner.BOTTOM_LEFT
             "BR" -> OverlayCorner.BOTTOM_RIGHT
             else -> {
-                Log.w(TAG, "unknown corner extra, using default")
+                Log.w(TAG, "unknown corner extra, $fallback")
                 null
             }
         }
     }
 
-    private fun parseSize(value: String?): OverlaySize? {
+    private fun parseSize(value: String?, fallback: String = "using default"): OverlaySize? {
         if (value == null) return null
         return when (value) {
             "S" -> OverlaySize.S
             "M" -> OverlaySize.M
             "L" -> OverlaySize.L
             else -> {
-                Log.w(TAG, "unknown size extra, using default")
+                Log.w(TAG, "unknown size extra, $fallback")
                 null
             }
         }
@@ -338,6 +349,7 @@ class OverlayService : Service() {
         const val EXTRA_DOT = "dot"
         const val ACTION_APPLY_LAYOUT = "com.example.keepaneyetv.action.APPLY_LAYOUT"
         private const val NOTIFICATION_ID = 1
+        private const val PERMISSION_RECHECK_MS = 500L
         private const val TAG = PlayerConstants.LOG_TAG
 
         @Volatile

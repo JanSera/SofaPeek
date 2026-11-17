@@ -120,10 +120,12 @@ class LauncherActivity : AppCompatActivity() {
     private fun toggleService() {
         val serviceIntent = Intent(this, OverlayService::class.java)
         if (OverlayService.running) {
-            val hasLayoutExtras = intent.hasExtra(OverlayService.EXTRA_CORNER) ||
-                intent.hasExtra(OverlayService.EXTRA_SIZE) ||
-                intent.hasExtra(OverlayService.EXTRA_DOT)
-            if (BuildConfig.DEBUG && hasLayoutExtras) {
+            val hasLayoutExtras = BuildConfig.DEBUG && (
+                intent.hasExtra(OverlayService.EXTRA_CORNER) ||
+                    intent.hasExtra(OverlayService.EXTRA_SIZE) ||
+                    intent.hasExtra(OverlayService.EXTRA_DOT)
+                )
+            if (hasLayoutExtras) {
                 forwardLayoutExtras(serviceIntent)
                 startService(serviceIntent.setAction(OverlayService.ACTION_APPLY_LAYOUT))
             } else {

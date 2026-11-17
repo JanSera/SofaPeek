@@ -31,7 +31,6 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     private var added = false
     private var corner = OverlayCorner.BOTTOM_RIGHT
     private var size = OverlaySize.M
-    private var videoSizeText = ""
     // Same flags on add and on every update. No FLAG_NOT_TOUCHABLE: TV has no touch input,
     // and that flag caps the window alpha at 0.8 (Android 12+).
     private val params = WindowManager.LayoutParams(
@@ -112,12 +111,22 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         try {
             windowManager.updateViewLayout(windowRoot, params)
         } catch (e: WindowManager.BadTokenException) {
-            refused()
+            updateRefused()
         } catch (e: SecurityException) {
-            refused()
+            updateRefused()
         } catch (e: IllegalArgumentException) {
-            refused()
+            updateRefused()
         }
+    }
+
+    private fun updateRefused() {
+        // added = false would make hide() skip removeView, so drop the client window here.
+        try {
+            windowManager.removeViewImmediate(windowRoot)
+        } catch (e: IllegalArgumentException) {
+            // Already gone.
+        }
+        refused()
     }
 
     private fun refused() {
@@ -226,10 +235,16 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         applyGravity()
         placeHint()
         pushLayout()
+        logLayout()
+    }
+
+    private fun logLayout() {
+        val metrics = context.resources.displayMetrics
+        val rect = OverlayLayout.videoRect(metrics.widthPixels, metrics.heightPixels, metrics.density, corner, size)
         Log.i(
             PlayerConstants.LOG_TAG,
-            "layout corner=${corner.short()} size=$size video=$videoSizeText x=${params.x} y=${params.y}" +
-                if (collapsed) " dot" else "",
+            "layout corner=${corner.short()} size=$size video=${rect.width}x${rect.height} " +
+                "x=${params.x} y=${params.y}" + if (collapsed) " dot" else "",
         )
     }
 
@@ -263,6 +278,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         footer.visibility = View.VISIBLE
         applyVideoSize()
         pushLayout()
+        logLayout()
         Log.i(PlayerConstants.LOG_TAG, "dot expanded corner=${corner.short()}")
     }
 
@@ -285,7 +301,6 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         val w = rect.width - 2 * stroke
         val h = w * 9 / 16
         video.layoutParams = LinearLayout.LayoutParams(w, h)
-        videoSizeText = "${w}x$h"
     }
 
     private fun applyGravity() {
@@ -332,7 +347,11 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         handler.removeCallbacks(hideHint)
         offlineView.stopTicking()
         if (!added) return
-        windowManager.removeView(windowRoot)
+        try {
+            windowManager.removeView(windowRoot)
+        } catch (e: IllegalArgumentException) {
+            // Already gone.
+        }
         added = false
     }
 
