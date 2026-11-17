@@ -1,31 +1,23 @@
 package com.example.keepaneyetv.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
-import androidx.tv.material3.lightColorScheme
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun KeepAnEyeTVTheme(
-    isInDarkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit,
-) {
-    val colorScheme = if (isInDarkTheme) {
-        darkColorScheme(
-            primary = Purple80,
-            secondary = PurpleGrey80,
-            tertiary = Pink80
-        )
-    } else {
-        lightColorScheme(
-            primary = Purple40,
-            secondary = PurpleGrey40,
-            tertiary = Pink40
-        )
-    }
+fun KeepAnEyeTVTheme(content: @Composable () -> Unit) {
+    val colorScheme = darkColorScheme(
+        primary = KaeAccent,
+        onPrimary = KaeOnAccent,
+        background = KaeBg,
+        onBackground = KaeText,
+        surface = KaeSurface,
+        onSurface = KaeText,
+        surfaceVariant = KaeSurfaceControl,
+        border = KaeAccent,
+    )
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,
