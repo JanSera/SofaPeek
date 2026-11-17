@@ -17,4 +17,16 @@
     <string name="permission_ok">Permission OK</string>
     <string name="notification_channel_name">Camera overlay</string>
     <string name="notification_title">Camera overlay is running</string>
+    <!-- M2 -->
+    <string name="overlay_camera_name_default">Camera</string>
+    <string name="overlay_state_connecting">Connecting…</string>
+    <string name="overlay_state_live">Live</string>
+    <string name="overlay_state_offline">Offline</string>
+    <string name="overlay_error_unreachable">Camera not reachable</string>
+    <string name="overlay_error_wrong_credentials">Wrong user name or password</string>
+    <string name="overlay_error_not_found">Camera stream not found</string>
+    <string name="overlay_error_unsupported_format">Video format not supported</string>
+    <string name="overlay_error_unknown">Camera error</string>
+    <string name="overlay_offline_reconnecting">Reconnecting in %1$d s · attempt %2$d</string>
+    <string name="overlay_offline_footer">Detection paused until the camera is back</string>
 </resources>

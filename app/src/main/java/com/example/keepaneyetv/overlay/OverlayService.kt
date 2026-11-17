@@ -69,6 +69,7 @@ class OverlayService : Service() {
         val cam = CameraPlayer(this, overlay.textureView, url, forceTcp)
         scope.launch {
             cam.state.collect { state ->
+                overlay.render(state)
                 when (state) {
                     ConnectionState.Connecting -> Log.i(TAG, "state=Connecting")
                     ConnectionState.Playing -> Log.i(TAG, "state=Playing")

@@ -2,25 +2,105 @@ package com.example.keepaneyetv.overlay
 
 import android.content.Context
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
+import com.example.keepaneyetv.R
+import com.example.keepaneyetv.player.ConnectionState
+import kotlin.math.roundToInt
 
 class OverlayWindow(private val context: Context) {
     val textureView = TextureView(context)
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private var added = false
 
+    private val placeholder = View(context).apply {
+        setBackgroundColor(ContextCompat.getColor(context, R.color.kae_video_placeholder))
+    }
+    private val offlineView = OfflineView(context).apply { visibility = View.GONE }
+    private val badge = StatusBadgeView(context)
+    private val footer = TextView(context).apply {
+        text = context.getString(R.string.overlay_offline_footer)
+        typeface = ResourcesCompat.getFont(context, R.font.inter)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_caption_text_size))
+        setTextColor(ContextCompat.getColor(context, R.color.kae_text_muted))
+        includeFontPadding = false
+        setPadding(
+            resources.getDimensionPixelSize(R.dimen.kae_footer_padding_horizontal),
+            resources.getDimensionPixelSize(R.dimen.kae_footer_padding_vertical),
+            resources.getDimensionPixelSize(R.dimen.kae_footer_padding_horizontal),
+            resources.getDimensionPixelSize(R.dimen.kae_footer_padding_vertical),
+        )
+        visibility = View.GONE
+    }
+    private val video = FrameLayout(context)
+    private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+    init {
+        val metrics = context.resources.displayMetrics
+        // Design 1 px border = 0.75 dp; at least one device pixel.
+        val stroke = (metrics.density * 0.75f).roundToInt().coerceAtLeast(1)
+        root.background = GradientDrawable().apply {
+            cornerRadius = context.resources.getDimension(R.dimen.kae_overlay_radius)
+            setColor(ContextCompat.getColor(context, R.color.kae_overlay_card))
+            setStroke(stroke, ContextCompat.getColor(context, R.color.kae_stroke))
+        }
+        root.outlineProvider = ViewOutlineProvider.BACKGROUND
+        root.clipToOutline = true
+        root.setPadding(stroke, stroke, stroke, stroke)
+
+        val videoWidth = (metrics.widthPixels * WIDTH_FRACTION).toInt() - 2 * stroke
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        video.addView(textureView, FrameLayout.LayoutParams(match, match))
+        video.addView(placeholder, FrameLayout.LayoutParams(match, match))
+        video.addView(offlineView, FrameLayout.LayoutParams(match, match))
+        video.addView(
+            badge,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.TOP or Gravity.START
+                val inset = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_pill_inset)
+                setMargins(inset, inset, inset, inset)
+            },
+        )
+        root.addView(video, LinearLayout.LayoutParams(videoWidth, videoWidth * 9 / 16))
+        root.addView(footer, LinearLayout.LayoutParams(match, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    fun render(state: ConnectionState) {
+        badge.render(state)
+        // The texture view stays visible: a hidden TextureView gets no surface and never renders.
+        // Opaque views above it hide the video until the first frame and while offline.
+        placeholder.visibility = if (state == ConnectionState.Playing) View.GONE else View.VISIBLE
+        if (state is ConnectionState.Offline) {
+            offlineView.render(state)
+            offlineView.visibility = View.VISIBLE
+            footer.visibility = View.VISIBLE
+        } else {
+            offlineView.stopTicking()
+            offlineView.visibility = View.GONE
+            footer.visibility = View.GONE
+        }
+    }
+
     fun show() {
         if (added) return
         val metrics = context.resources.displayMetrics
-        val width = (metrics.widthPixels * WIDTH_FRACTION).toInt()
         val params = WindowManager.LayoutParams(
-            width,
-            width * 9 / 16,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            // No FLAG_NOT_TOUCHABLE: TV has no touch input, and that flag caps the window alpha at 0.8 (Android 12+).
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
@@ -29,13 +109,14 @@ class OverlayWindow(private val context: Context) {
             x = (MARGIN_X_DP * metrics.density).toInt()
             y = (MARGIN_Y_DP * metrics.density).toInt()
         }
-        windowManager.addView(textureView, params)
+        windowManager.addView(root, params)
         added = true
     }
 
     fun hide() {
         if (!added) return
-        windowManager.removeView(textureView)
+        offlineView.stopTicking()
+        windowManager.removeView(root)
         added = false
     }
 
