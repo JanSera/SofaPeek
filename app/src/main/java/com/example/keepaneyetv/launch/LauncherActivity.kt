@@ -15,12 +15,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.example.keepaneyetv.BuildConfig
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.onboarding.OverlayPermissionScreen
+import com.example.keepaneyetv.overlay.OverlayService
+import com.example.keepaneyetv.player.PlayerConstants
 import com.example.keepaneyetv.ui.theme.KeepAnEyeTVTheme
 
 class LauncherActivity : ComponentActivity() {
@@ -51,6 +55,32 @@ class LauncherActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         granted = Settings.canDrawOverlays(this)
+        if (granted) toggleService()
+    }
+
+    private fun toggleService() {
+        val serviceIntent = Intent(this, OverlayService::class.java)
+        if (OverlayService.running) {
+            startService(serviceIntent.setAction(OverlayService.ACTION_STOP))
+        } else {
+            if (BuildConfig.DEBUG) {
+                if (intent.hasExtra(OverlayService.EXTRA_FORCE_TCP)) {
+                    serviceIntent.putExtra(
+                        OverlayService.EXTRA_FORCE_TCP,
+                        intent.getBooleanExtra(
+                            OverlayService.EXTRA_FORCE_TCP,
+                            PlayerConstants.FORCE_RTP_TCP,
+                        ),
+                    )
+                }
+                serviceIntent.putExtra(
+                    OverlayService.EXTRA_STREAM,
+                    intent.getStringExtra(OverlayService.EXTRA_STREAM),
+                )
+            }
+            ContextCompat.startForegroundService(this, serviceIntent)
+        }
+        finish()
     }
 
     private fun openOverlaySettings() {

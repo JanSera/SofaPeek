@@ -7,4 +7,6 @@
     <string name="permission_adb_hint">Alternative: run this command on a computer connected with adb.</string>
     <string name="permission_adb_command">adb shell appops set com.example.keepaneyetv SYSTEM_ALERT_WINDOW allow</string>
     <string name="permission_ok">Permission OK</string>
+    <string name="notification_channel_name">Camera overlay</string>
+    <string name="notification_title">Camera overlay is running</string>
 </resources>
