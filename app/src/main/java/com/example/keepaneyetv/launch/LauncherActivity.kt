@@ -47,6 +47,7 @@ class LauncherActivity : ComponentActivity() {
                         OverlayPermissionScreen(
                             settingsFailed = settingsFailed,
                             onOpenSettings = ::openOverlaySettings,
+                            onCheckAgain = ::checkPermission,
                         )
                     }
                 }
@@ -56,6 +57,10 @@ class LauncherActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        checkPermission()
+    }
+
+    private fun checkPermission() {
         granted = Settings.canDrawOverlays(this)
         if (granted && !toggled) {
             toggled = true
