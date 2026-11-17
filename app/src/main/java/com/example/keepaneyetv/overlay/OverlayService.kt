@@ -125,7 +125,8 @@ class OverlayService : Service() {
             return
         }
         window = overlay
-        val cam = CameraPlayer(this, overlay.textureView, url, forceTcp)
+        val fallback = if (stream == "main") BuildConfig.DEV_CAMERA_URL_SUB.ifBlank { null } else null
+        val cam = CameraPlayer(this, overlay.textureView, url, forceTcp, fallback)
         scope.launch {
             cam.state.collect { state ->
                 overlay.render(state)

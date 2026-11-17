@@ -31,7 +31,15 @@ class CameraPlayer(
     private val textureView: TextureView,
     private val url: String,
     private val forceTcp: Boolean,
+    private val fallbackUrl: String? = null,
+    private val label: String = "main",
+    private val fallbackLabel: String = "sub",
 ) {
+    // Switches once to the fallback URL and stays there for the life of this player.
+    private var currentUrl = url
+    private var currentLabel = label
+    private var usingFallback = false
+
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Connecting)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
@@ -178,12 +186,24 @@ class CameraPlayer(
                 if (exo !== player) return
                 // Only the error code name: the message may contain the URL.
                 Log.e(TAG, "player error: ${error.errorCodeName}")
+                if (!usingFallback && !fallbackUrl.isNullOrBlank() && !released && !retryPending &&
+                    error.errorCode in DECODE_ERROR_CODES
+                ) {
+                    mainHandler.removeCallbacks(stallCheck)
+                    mainHandler.removeCallbacks(connectTimeout)
+                    Log.w(TAG, "decode failed on $currentLabel, fallback to $fallbackLabel")
+                    usingFallback = true
+                    currentUrl = fallbackUrl
+                    currentLabel = fallbackLabel
+                    startAttempt()
+                    return
+                }
                 fail(PlayerErrorMapper.map(error.errorCode, error.cause))
             }
         })
         val source = RtspMediaSource.Factory()
             .setForceUseRtpTcp(forceTcp)
-            .createMediaSource(MediaItem.fromUri(url))
+            .createMediaSource(MediaItem.fromUri(currentUrl))
         exo.setMediaSource(source)
         player = exo
         exo.prepare()
@@ -239,5 +259,10 @@ class CameraPlayer(
 
     private companion object {
         const val TAG = PlayerConstants.LOG_TAG
+        val DECODE_ERROR_CODES = setOf(
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+        )
     }
 }
