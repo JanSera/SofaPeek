@@ -5,7 +5,7 @@
     <string name="permission_open_settings">Open settings</string>
     <string name="permission_settings_failed">This TV has no settings screen for this permission. Use the adb command below.</string>
     <string name="permission_adb_hint">Alternative: run this command on a computer connected with adb.</string>
-    <string name="permission_adb_command">adb shell appops set com.example.keepaneyetv SYSTEM_ALERT_WINDOW allow</string>
+    <string name="permission_adb_command" translatable="false">adb shell appops set com.example.keepaneyetv SYSTEM_ALERT_WINDOW allow</string>
     <string name="permission_ok">Permission OK</string>
     <string name="notification_channel_name">Camera overlay</string>
     <string name="notification_title">Camera overlay is running</string>

@@ -30,10 +30,12 @@ import com.example.keepaneyetv.ui.theme.KeepAnEyeTVTheme
 class LauncherActivity : ComponentActivity() {
     private var granted by mutableStateOf(false)
     private var settingsFailed by mutableStateOf(false)
+    private var toggled = false
 
     @OptIn(ExperimentalTvMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        toggled = savedInstanceState?.getBoolean(STATE_TOGGLED) ?: false
         setContent {
             KeepAnEyeTVTheme {
                 Surface(Modifier.fillMaxSize(), shape = RectangleShape) {
@@ -55,7 +57,15 @@ class LauncherActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         granted = Settings.canDrawOverlays(this)
-        if (granted) toggleService()
+        if (granted && !toggled) {
+            toggled = true
+            toggleService()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_TOGGLED, toggled)
     }
 
     private fun toggleService() {
@@ -91,5 +101,9 @@ class LauncherActivity : ComponentActivity() {
         } catch (e: ActivityNotFoundException) {
             settingsFailed = true
         }
+    }
+
+    private companion object {
+        const val STATE_TOGGLED = "toggled"
     }
 }

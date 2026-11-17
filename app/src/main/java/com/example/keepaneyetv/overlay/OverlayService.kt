@@ -7,9 +7,9 @@ import android.content.pm.ServiceInfo
 import android.media.MediaCodecList
 import android.os.IBinder
 import android.util.Log
+import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
@@ -21,7 +21,6 @@ import com.example.keepaneyetv.R
 import com.example.keepaneyetv.app.App
 import com.example.keepaneyetv.player.PlayerConstants
 
-@UnstableApi
 class OverlayService : Service() {
     private var player: ExoPlayer? = null
     private var window: OverlayWindow? = null
@@ -32,34 +31,41 @@ class OverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // First thing: the OS requires startForeground shortly after the service starts.
+        if (intent?.action == ACTION_STOP) {
+            releaseAll()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // First call on the start path: the OS requires startForeground shortly after start.
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
             buildNotification(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
-        if (intent?.action == ACTION_STOP) {
-            releaseAll()
-            stopSelf()
-            return START_NOT_STICKY
-        }
         if (player == null) {
             val forceTcp = intent?.getBooleanExtra(EXTRA_FORCE_TCP, PlayerConstants.FORCE_RTP_TCP)
                 ?: PlayerConstants.FORCE_RTP_TCP
-            val url = if (intent?.getStringExtra(EXTRA_STREAM) == "main") {
+            val stream = if (intent?.getStringExtra(EXTRA_STREAM) == "main") "main" else "sub"
+            val url = if (stream == "main") {
                 BuildConfig.DEV_CAMERA_URL_MAIN
             } else {
                 BuildConfig.DEV_CAMERA_URL_SUB
             }
-            startPlayback(url, forceTcp)
+            if (url.isBlank()) {
+                Log.w(TAG, "no dev camera URL configured (stream=$stream)")
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            startPlayback(url, forceTcp, stream)
         }
         return START_NOT_STICKY
     }
 
-    private fun startPlayback(url: String, forceTcp: Boolean) {
+    @OptIn(UnstableApi::class)
+    private fun startPlayback(url: String, forceTcp: Boolean, stream: String) {
         logDecoderInstances()
-        Log.i(TAG, "start transport=${if (forceTcp) "TCP" else "UDP"} source=${safeLabel(url)}")
+        Log.i(TAG, "start transport=${if (forceTcp) "TCP" else "UDP"} stream=$stream")
         val overlay = OverlayWindow(this).also { it.show() }
         window = overlay
         val exo = ExoPlayer.Builder(this).build()
@@ -89,6 +95,8 @@ class OverlayService : Service() {
             ) {
                 // Only the error code name: the message may contain the URL.
                 Log.e(TAG, "player error: ${error.errorCodeName}")
+                releaseAll()
+                stopSelf()
             }
         })
         val source = RtspMediaSource.Factory()
@@ -110,13 +118,6 @@ class OverlayService : Service() {
                 }
             }
         }
-    }
-
-    // host:port/path only, never user info or query.
-    private fun safeLabel(url: String): String {
-        val uri = url.toUri()
-        val port = if (uri.port != -1) ":${uri.port}" else ""
-        return "${uri.host.orEmpty()}$port${uri.path.orEmpty()}"
     }
 
     private fun buildNotification(): Notification =
