@@ -6,12 +6,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.example.keepaneyetv.BuildConfig
 import com.example.keepaneyetv.app.App
+import com.example.keepaneyetv.settings.ui.CameraFormScreen
 import com.example.keepaneyetv.settings.ui.OptionSheet
 import com.example.keepaneyetv.settings.ui.SettingKey
 import com.example.keepaneyetv.settings.ui.SettingsScreen
@@ -23,6 +26,7 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val repository = (application as App).container.settingsRepository
+        val cipher = (application as App).container.passwordCipher
         setContent {
             KeepAnEyeTVTheme {
                 val settings by repository.flow.collectAsState(initial = null)
@@ -31,11 +35,36 @@ class SettingsActivity : ComponentActivity() {
                 var picker by rememberSaveable { mutableStateOf<SettingKey?>(null) }
                 // The row that has or last had focus. It gets focus again when the sheet closes.
                 var focusKey by rememberSaveable { mutableStateOf(SettingKey.CAMERA) }
+                var cameraForm by rememberSaveable { mutableStateOf(false) }
                 val open = picker
                 BackHandler(enabled = open != null) { picker = null }
+                BackHandler(enabled = cameraForm) { cameraForm = false }
 
                 val current = settings
-                if (current != null) {
+                if (current != null && cameraForm) {
+                    val initial = remember {
+                        val camera = current.cameras.firstOrNull()
+                        when {
+                            camera != null -> CameraFormState.fromCameraConfig(camera, cipher::decrypt)
+                            // Debug builds only (release values are blank). Never log these values.
+                            BuildConfig.DEBUG && BuildConfig.DEV_CAMERA_URL_MAIN.isNotBlank() ->
+                                CameraFormState.fromUrls(BuildConfig.DEV_CAMERA_URL_MAIN, BuildConfig.DEV_CAMERA_URL_SUB)
+                            else -> CameraFormState()
+                        }
+                    }
+                    CameraFormScreen(
+                        initial = initial,
+                        encrypt = cipher::encrypt,
+                        onSave = { config ->
+                            scope.launch {
+                                repository.update { it.copy(cameras = listOf(config)) }
+                                focusKey = SettingKey.CAMERA
+                                cameraForm = false
+                            }
+                        },
+                        onCancel = { cameraForm = false },
+                    )
+                } else if (current != null) {
                     SettingsScreen(
                         settings = current,
                         listState = listState,
@@ -43,6 +72,7 @@ class SettingsActivity : ComponentActivity() {
                         sheetOpen = open != null,
                         onFocused = { focusKey = it },
                         onOpenPicker = { picker = it },
+                        onOpenCamera = { cameraForm = true },
                         onUpdate = { transform -> scope.launch { repository.update(transform) } },
                     )
                     if (open != null) {

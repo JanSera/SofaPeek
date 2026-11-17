@@ -257,6 +257,7 @@ fun SettingsScreen(
     sheetOpen: Boolean,
     onFocused: (SettingKey) -> Unit,
     onOpenPicker: (SettingKey) -> Unit,
+    onOpenCamera: () -> Unit,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
 ) {
     val requesters = remember { SettingKey.entries.associateWith { FocusRequester() } }
@@ -336,7 +337,7 @@ fun SettingsScreen(
                     section(R.string.settings_section_camera, first = true)
                     row(SettingKey.CAMERA) {
                         Item(SettingKey.CAMERA, value = camera?.name ?: stringResource(R.string.settings_camera_not_set)) {
-                            // The camera form arrives in M3-T5; the row does nothing yet.
+                            onOpenCamera()
                         }
                     }
                     row(SettingKey.STREAM_QUALITY) {
