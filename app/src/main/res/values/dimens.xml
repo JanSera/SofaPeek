@@ -19,4 +19,9 @@
     <dimen name="kae_pill_padding_horizontal">7.5dp</dimen>
     <dimen name="kae_pill_gap">6dp</dimen>
     <dimen name="kae_offline_gap">7.5dp</dimen>
+    <dimen name="kae_vu_bar_width">3dp</dimen>
+    <dimen name="kae_vu_bar_gap">2.25dp</dimen>
+    <dimen name="kae_vu_bar_max_height">12dp</dimen>
+    <dimen name="kae_vu_bar_min_height">3dp</dimen>
+    <dimen name="kae_vu_bar_radius">1.5dp</dimen>
 </resources>

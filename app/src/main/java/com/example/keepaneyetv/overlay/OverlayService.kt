@@ -17,6 +17,7 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.example.keepaneyetv.BuildConfig
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.app.App
 import com.example.keepaneyetv.app.LocaleHelper
@@ -53,6 +54,8 @@ class OverlayService : Service() {
     private var quality: StreamQuality? = null
     private var cameraName: String? = null
     private var language: AppLanguage? = null
+    private var corner = OverlayCorner.BOTTOM_RIGHT
+    private var size = OverlaySize.M
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -101,6 +104,14 @@ class OverlayService : Service() {
             }
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_APPLY_LAYOUT) {
+            if (BuildConfig.DEBUG) {
+                corner = parseCorner(intent.getStringExtra(EXTRA_CORNER)) ?: corner
+                size = parseSize(intent.getStringExtra(EXTRA_SIZE)) ?: size
+                window?.applyLayout(corner, size)
+            }
+            return START_NOT_STICKY
+        }
         // First call on the start path: the OS requires startForeground shortly after start.
         ServiceCompat.startForeground(
             this,
@@ -116,6 +127,10 @@ class OverlayService : Service() {
                 "main" -> StreamQuality.HIGH
                 "sub" -> StreamQuality.LOW
                 else -> null
+            }
+            if (BuildConfig.DEBUG) {
+                corner = parseCorner(intent?.getStringExtra(EXTRA_CORNER)) ?: OverlayCorner.BOTTOM_RIGHT
+                size = parseSize(intent?.getStringExtra(EXTRA_SIZE)) ?: OverlaySize.M
             }
             settingsJob = scope.launch {
                 (application as App).container.settingsRepository.flow.collect(::applySettings)
@@ -187,6 +202,7 @@ class OverlayService : Service() {
                 "url=${forLog(newUrls.primary)} fallback=${newUrls.fallback?.let(::forLog)}",
         )
         val overlay = OverlayWindow(ui, name)
+        overlay.applyLayout(corner, size)
         try {
             overlay.show()
         } catch (e: WindowManager.BadTokenException) {
@@ -233,6 +249,33 @@ class OverlayService : Service() {
     private fun forLog(url: String): String =
         (RtspUrl.parse(url) as? RtspUrlResult.Ok)?.url?.withoutUserInfo() ?: "invalid"
 
+    private fun parseCorner(value: String?): OverlayCorner? {
+        if (value == null) return null
+        return when (value) {
+            "TL" -> OverlayCorner.TOP_LEFT
+            "TR" -> OverlayCorner.TOP_RIGHT
+            "BL" -> OverlayCorner.BOTTOM_LEFT
+            "BR" -> OverlayCorner.BOTTOM_RIGHT
+            else -> {
+                Log.w(TAG, "unknown corner extra, using default")
+                null
+            }
+        }
+    }
+
+    private fun parseSize(value: String?): OverlaySize? {
+        if (value == null) return null
+        return when (value) {
+            "S" -> OverlaySize.S
+            "M" -> OverlaySize.M
+            "L" -> OverlaySize.L
+            else -> {
+                Log.w(TAG, "unknown size extra, using default")
+                null
+            }
+        }
+    }
+
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, App.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
@@ -266,6 +309,9 @@ class OverlayService : Service() {
         const val ACTION_STOP = "com.example.keepaneyetv.action.STOP"
         const val EXTRA_FORCE_TCP = "force_tcp"
         const val EXTRA_STREAM = "stream"
+        const val EXTRA_CORNER = "corner"
+        const val EXTRA_SIZE = "size"
+        const val ACTION_APPLY_LAYOUT = "com.example.keepaneyetv.action.APPLY_LAYOUT"
         private const val NOTIFICATION_ID = 1
         private const val TAG = PlayerConstants.LOG_TAG
 

@@ -120,7 +120,14 @@ class LauncherActivity : AppCompatActivity() {
     private fun toggleService() {
         val serviceIntent = Intent(this, OverlayService::class.java)
         if (OverlayService.running) {
-            startService(serviceIntent.setAction(OverlayService.ACTION_STOP))
+            val hasLayoutExtras = intent.hasExtra(OverlayService.EXTRA_CORNER) ||
+                intent.hasExtra(OverlayService.EXTRA_SIZE)
+            if (BuildConfig.DEBUG && hasLayoutExtras) {
+                forwardLayoutExtras(serviceIntent)
+                startService(serviceIntent.setAction(OverlayService.ACTION_APPLY_LAYOUT))
+            } else {
+                startService(serviceIntent.setAction(OverlayService.ACTION_STOP))
+            }
         } else {
             if (BuildConfig.DEBUG) {
                 if (intent.hasExtra(OverlayService.EXTRA_FORCE_TCP)) {
@@ -136,10 +143,16 @@ class LauncherActivity : AppCompatActivity() {
                     OverlayService.EXTRA_STREAM,
                     intent.getStringExtra(OverlayService.EXTRA_STREAM),
                 )
+                forwardLayoutExtras(serviceIntent)
             }
             ContextCompat.startForegroundService(this, serviceIntent)
         }
         finish()
+    }
+
+    private fun forwardLayoutExtras(serviceIntent: Intent) {
+        serviceIntent.putExtra(OverlayService.EXTRA_CORNER, intent.getStringExtra(OverlayService.EXTRA_CORNER))
+        serviceIntent.putExtra(OverlayService.EXTRA_SIZE, intent.getStringExtra(OverlayService.EXTRA_SIZE))
     }
 
     private fun openOverlaySettings() {
