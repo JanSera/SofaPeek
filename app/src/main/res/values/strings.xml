@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Keep an Eye TV</string>
+    <string name="onboarding_step_label">Step 1 of 2</string>
+    <string name="onboarding_title">Let Keep an Eye show over other apps</string>
+    <string name="onboarding_body">The camera window floats on top of Netflix, YouTube or live TV. Android needs your permission for that once.</string>
+    <string name="onboarding_step_1">1. Select &lt;b>Open settings&lt;/b>.</string>
+    <string name="onboarding_step_2">2. Find &lt;b>Keep an Eye&lt;/b> and turn on &lt;b>Allow display over other apps&lt;/b>.</string>
+    <string name="onboarding_step_3">3. Press Back to return here.</string>
+    <string name="permission_open_settings">Open settings</string>
+    <string name="permission_check_again">Check again</string>
+    <string name="permission_panel_title">Can\'t find the setting?</string>
+    <string name="permission_panel_body">Some Google TV models hide it. Run this once from a computer on the same network:</string>
+    <string name="permission_adb_commands" translatable="false">adb connect %1$s\nadb shell appops set %2$s SYSTEM_ALERT_WINDOW allow</string>
+    <string name="permission_tv_ip_placeholder" translatable="false">[TV IP]</string>
+    <string name="permission_settings_failed">This TV has no settings screen for this permission. Use the commands in the panel.</string>
+    <string name="permission_not_granted">Permission not granted yet</string>
+    <string name="permission_ok">Permission OK</string>
+    <string name="notification_channel_name">Camera overlay</string>
+    <string name="notification_title">Camera overlay is running</string>
+</resources>
