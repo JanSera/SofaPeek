@@ -12,6 +12,7 @@ import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -55,6 +56,11 @@ class CameraPlayer(
 
     @Volatile
     private var firstFrameAtMs = 0L
+    private val liveCatchUp = LiveCatchUp(
+        PlayerConstants.LIVE_TARGET_LAG_MS,
+        PlayerConstants.LIVE_RESUME_LAG_MS,
+        PlayerConstants.CATCH_UP_SPEED,
+    )
     private var started = false
     private var released = false
     private var retryPending = false
@@ -75,6 +81,36 @@ class CameraPlayer(
             } else {
                 mainHandler.postDelayed(this, PlayerConstants.STALL_CHECK_INTERVAL_MS)
             }
+        }
+    }
+
+    private fun logLag(exo: ExoPlayer, what: String) {
+        Log.i(TAG, "lag ms=${exo.bufferedPosition - exo.currentPosition} $what")
+    }
+
+    private val lagLog = object : Runnable {
+        override fun run() {
+            val exo = player
+            if (released || exo == null || _state.value != ConnectionState.Playing) return
+            logLag(exo, "periodic")
+            mainHandler.postDelayed(this, PlayerConstants.LAG_LOG_INTERVAL_MS)
+        }
+    }
+
+    // Plays faster while the picture is behind live (the camera sends no RTP-Info, so the clock
+    // starts at the first RTP packet and the first keyframe is W seconds late). Never seeks:
+    // a seek inside the RTSP buffer leaves RtspMediaPeriod.requestedSeekPositionUs set.
+    private val catchUp = object : Runnable {
+        override fun run() {
+            val exo = player
+            if (released || exo == null || _state.value != ConnectionState.Playing) return
+            val lag = exo.bufferedPosition - exo.currentPosition
+            val speed = liveCatchUp.speedFor(lag, exo.playbackParameters.speed)
+            if (speed != exo.playbackParameters.speed) {
+                Log.i(TAG, "catch-up speed=$speed lag ms=$lag")
+                exo.playbackParameters = PlaybackParameters(speed)
+            }
+            mainHandler.postDelayed(this, PlayerConstants.CATCH_UP_CHECK_MS)
         }
     }
 
@@ -109,6 +145,8 @@ class CameraPlayer(
 
     private fun startAttempt() {
         releasePlayer()
+        mainHandler.removeCallbacks(lagLog)
+        mainHandler.removeCallbacks(catchUp)
         _state.value = ConnectionState.Connecting
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -165,6 +203,10 @@ class CameraPlayer(
                 _state.value = ConnectionState.Playing
                 mainHandler.removeCallbacks(stallCheck)
                 mainHandler.postDelayed(stallCheck, PlayerConstants.STALL_CHECK_INTERVAL_MS)
+                mainHandler.removeCallbacks(lagLog)
+                mainHandler.postDelayed(lagLog, PlayerConstants.LAG_LOG_INTERVAL_MS)
+                mainHandler.removeCallbacks(catchUp)
+                mainHandler.post(catchUp)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -215,6 +257,8 @@ class CameraPlayer(
     private fun fail(error: CameraError) {
         if (released || retryPending) return
         mainHandler.removeCallbacks(stallCheck)
+        mainHandler.removeCallbacks(lagLog)
+        mainHandler.removeCallbacks(catchUp)
         mainHandler.removeCallbacks(connectTimeout)
         // Set before releasing: ExoPlayer.release() can call onPlayerError synchronously.
         retryPending = true

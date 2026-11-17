@@ -21,4 +21,14 @@ object PlayerConstants {
     // Connecting with no first frame for this long counts as a failure.
     // The emulator needed 10-13 s to the first frame. Tune at the M2 gate.
     const val CONNECT_TIMEOUT_MS = 20_000L
+
+    // Lag diagnostics after the first frame: bufferedPosition - currentPosition.
+    const val LAG_LOG_INTERVAL_MS = 5_000L
+
+    // Catch up to live after start: play at CATCH_UP_SPEED until the lag is under
+    // LIVE_TARGET_LAG_MS; start again only above LIVE_RESUME_LAG_MS.
+    const val LIVE_TARGET_LAG_MS = 800L
+    const val LIVE_RESUME_LAG_MS = 2_000L
+    const val CATCH_UP_SPEED = 2f
+    const val CATCH_UP_CHECK_MS = 200L
 }
