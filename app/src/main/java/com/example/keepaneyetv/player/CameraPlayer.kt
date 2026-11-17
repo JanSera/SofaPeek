@@ -2,6 +2,11 @@ package com.example.keepaneyetv.player
 
 import android.content.Context
 import android.media.MediaCodecList
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -13,6 +18,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,11 +34,68 @@ class CameraPlayer(
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Connecting)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val policy = ReconnectPolicy { SystemClock.elapsedRealtime() }
+    private val watchdog = StallWatchdog({ SystemClock.elapsedRealtime() })
+    private val connectivityManager =
+        context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+
     private var player: ExoPlayer? = null
+    private val framesSinceFirst = AtomicLong()
+    private var started = false
+    private var released = false
+    private var retryPending = false
+    private var networkCallbackRegistered = false
+
+    private val retryRunnable = Runnable {
+        retryPending = false
+        Log.i(TAG, "retry attempt=${policy.attempt}")
+        startAttempt()
+    }
+
+    private val stallCheck = object : Runnable {
+        override fun run() {
+            if (released || _state.value != ConnectionState.Playing) return
+            if (watchdog.isStalled()) {
+                Log.w(TAG, "stall framesSinceFirst=${framesSinceFirst.get()}")
+                fail(CameraError.Unreachable)
+            } else {
+                mainHandler.postDelayed(this, PlayerConstants.STALL_CHECK_INTERVAL_MS)
+            }
+        }
+    }
+
+    private val connectTimeout = Runnable {
+        if (released || retryPending || player == null) return@Runnable
+        Log.w(TAG, "connect timeout")
+        fail(CameraError.Unreachable)
+    }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            // Also fires right after registering: only act while a retry is waiting.
+            if (released || !retryPending) return
+            Log.i(TAG, "network available, retry now")
+            mainHandler.removeCallbacks(retryRunnable)
+            retryRunnable.run()
+        }
+    }
 
     fun start() {
-        if (player != null) return
+        if (started || released) return
+        started = true
         logDecoderInstances()
+        try {
+            connectivityManager.registerDefaultNetworkCallback(networkCallback, mainHandler)
+            networkCallbackRegistered = true
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "network callback unavailable: ${e.javaClass.simpleName}")
+        }
+        startAttempt()
+    }
+
+    private fun startAttempt() {
+        releasePlayer()
         _state.value = ConnectionState.Connecting
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -63,33 +126,87 @@ class CameraPlayer(
                 Log.i(TAG, "dropped frames: $droppedFrames in $elapsedMs ms")
             }
         })
+        // Called on the playback thread: only touches the thread-safe watchdog.
+        exo.setVideoFrameMetadataListener { _, _, _, _ ->
+            framesSinceFirst.incrementAndGet()
+            watchdog.onFrame()
+        }
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
+                if (exo !== player) return
+                mainHandler.removeCallbacks(connectTimeout)
+                framesSinceFirst.set(0)
+                watchdog.reset()
+                policy.onPlaying()
                 _state.value = ConnectionState.Playing
+                mainHandler.removeCallbacks(stallCheck)
+                mainHandler.postDelayed(stallCheck, PlayerConstants.STALL_CHECK_INTERVAL_MS)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (exo !== player) return
+                val name = when (playbackState) {
+                    Player.STATE_IDLE -> "IDLE"
+                    Player.STATE_BUFFERING -> "BUFFERING"
+                    Player.STATE_READY -> "READY"
+                    Player.STATE_ENDED -> "ENDED"
+                    else -> "UNKNOWN"
+                }
+                Log.i(TAG, "playback state=$name")
+                if (playbackState != Player.STATE_ENDED) return
+                Log.w(TAG, "stream ended")
+                fail(CameraError.Unreachable)
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (exo !== player) return
                 // Only the error code name: the message may contain the URL.
                 Log.e(TAG, "player error: ${error.errorCodeName}")
-                _state.value = ConnectionState.Offline(
-                    PlayerErrorMapper.map(error.errorCode, error.cause),
-                    attempt = 0,
-                    retryAtMs = null,
-                )
+                fail(PlayerErrorMapper.map(error.errorCode, error.cause))
             }
         })
         val source = RtspMediaSource.Factory()
             .setForceUseRtpTcp(forceTcp)
             .createMediaSource(MediaItem.fromUri(url))
         exo.setMediaSource(source)
+        player = exo
         exo.prepare()
         exo.playWhenReady = true
-        player = exo
+        mainHandler.removeCallbacks(connectTimeout)
+        mainHandler.postDelayed(connectTimeout, PlayerConstants.CONNECT_TIMEOUT_MS)
+    }
+
+    private fun fail(error: CameraError) {
+        if (released || retryPending) return
+        mainHandler.removeCallbacks(stallCheck)
+        mainHandler.removeCallbacks(connectTimeout)
+        // Set before releasing: ExoPlayer.release() can call onPlayerError synchronously.
+        retryPending = true
+        releasePlayer()
+        val delay = policy.nextDelayMs()
+        val attempt = policy.attempt
+        Log.i(TAG, "offline error=${error.name} attempt=$attempt retryInMs=$delay")
+        _state.value = ConnectionState.Offline(error, attempt, SystemClock.elapsedRealtime() + delay)
+        mainHandler.postDelayed(retryRunnable, delay)
+    }
+
+    private fun releasePlayer() {
+        // Clear the field first so callbacks fired from release() are seen as stale.
+        val old = player
+        player = null
+        old?.release()
     }
 
     fun release() {
-        player?.release()
-        player = null
+        if (released) return
+        released = true
+        mainHandler.removeCallbacksAndMessages(null)
+        retryPending = false
+        if (networkCallbackRegistered) {
+            connectivityManager.unregisterNetworkCallback(networkCallback)
+            networkCallbackRegistered = false
+        }
+        releasePlayer()
     }
 
     private fun logDecoderInstances() {
