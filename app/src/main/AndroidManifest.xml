@@ -38,6 +38,10 @@
             android:name=".overlay.OverlayService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <activity
+            android:name=".settings.SettingsActivity"
+            android:exported="false" />
     </application>
 
 </manifest>
