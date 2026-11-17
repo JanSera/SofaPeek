@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -29,13 +30,14 @@ import com.example.keepaneyetv.ui.theme.KeepAnEyeTVTheme
 
 class LauncherActivity : ComponentActivity() {
     private var granted by mutableStateOf(false)
-    private var settingsFailed by mutableStateOf(false)
+    private var settingsFailures by mutableIntStateOf(0)
     private var toggled = false
 
     @OptIn(ExperimentalTvMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         toggled = savedInstanceState?.getBoolean(STATE_TOGGLED) ?: false
+        settingsFailures = savedInstanceState?.getInt(STATE_FAILURES) ?: 0
         setContent {
             KeepAnEyeTVTheme {
                 Surface(Modifier.fillMaxSize(), shape = RectangleShape) {
@@ -45,7 +47,7 @@ class LauncherActivity : ComponentActivity() {
                         }
                     } else {
                         OverlayPermissionScreen(
-                            settingsFailed = settingsFailed,
+                            settingsFailures = settingsFailures,
                             onOpenSettings = ::openOverlaySettings,
                             onCheckAgain = ::checkPermission,
                         )
@@ -71,6 +73,7 @@ class LauncherActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_TOGGLED, toggled)
+        outState.putInt(STATE_FAILURES, settingsFailures)
     }
 
     private fun toggleService() {
@@ -104,11 +107,14 @@ class LauncherActivity : ComponentActivity() {
                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri())
             )
         } catch (e: ActivityNotFoundException) {
-            settingsFailed = true
+            settingsFailures++
+        } catch (e: SecurityException) {
+            settingsFailures++
         }
     }
 
     private companion object {
         const val STATE_TOGGLED = "toggled"
+        const val STATE_FAILURES = "settings_failures"
     }
 }

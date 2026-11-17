@@ -73,20 +73,21 @@ private fun tvIpAddress(context: Context): String? {
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun OverlayPermissionScreen(
-    settingsFailed: Boolean,
+    settingsFailures: Int,
     onOpenSettings: () -> Unit,
     onCheckAgain: () -> Unit,
 ) {
     val context = LocalContext.current
-    val ip = tvIpAddress(context) ?: stringResource(R.string.permission_tv_ip_placeholder)
+    val detectedIp = remember { tvIpAddress(context) }
+    val ip = detectedIp ?: stringResource(R.string.permission_tv_ip_placeholder)
     val commands = stringResource(R.string.permission_adb_commands, ip, context.packageName)
 
     val openFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
     var panelFocused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { openFocus.requestFocus() }
-    LaunchedEffect(settingsFailed) {
-        if (settingsFailed) panelFocus.requestFocus()
+    LaunchedEffect(settingsFailures) {
+        if (settingsFailures > 0) panelFocus.requestFocus()
     }
 
     Row(
@@ -111,15 +112,15 @@ fun OverlayPermissionScreen(
                     R.string.onboarding_step_1,
                     R.string.onboarding_step_2,
                     R.string.onboarding_step_3,
-                ).forEachIndexed { i, id ->
+                ).forEach { id ->
                     Text(
-                        AnnotatedString.fromHtml("${i + 1}. " + stringResource(id)),
+                        AnnotatedString.fromHtml(stringResource(id)),
                         color = TextList, fontSize = 13.sp, lineHeight = 23.sp,
                     )
                 }
             }
             Box(Modifier.weight(1f))
-            if (settingsFailed) {
+            if (settingsFailures > 0) {
                 Text(stringResource(R.string.permission_settings_failed), color = Offline, fontSize = 12.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
