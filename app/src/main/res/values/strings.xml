@@ -29,6 +29,7 @@
     <string name="overlay_error_unknown">Camera error</string>
     <string name="overlay_error_refused">Can\'t sign in to the camera</string>
     <string name="overlay_offline_reconnecting">Reconnecting in %1$d s · attempt %2$d</string>
+    <string name="overlay_dot_hint">Monitoring – expands on sound or motion</string>
     <string name="overlay_offline_footer">Detection paused until the camera is back</string>
 
     <!-- M3-T4 -->

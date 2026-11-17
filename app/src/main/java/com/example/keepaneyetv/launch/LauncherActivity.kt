@@ -121,7 +121,8 @@ class LauncherActivity : AppCompatActivity() {
         val serviceIntent = Intent(this, OverlayService::class.java)
         if (OverlayService.running) {
             val hasLayoutExtras = intent.hasExtra(OverlayService.EXTRA_CORNER) ||
-                intent.hasExtra(OverlayService.EXTRA_SIZE)
+                intent.hasExtra(OverlayService.EXTRA_SIZE) ||
+                intent.hasExtra(OverlayService.EXTRA_DOT)
             if (BuildConfig.DEBUG && hasLayoutExtras) {
                 forwardLayoutExtras(serviceIntent)
                 startService(serviceIntent.setAction(OverlayService.ACTION_APPLY_LAYOUT))
@@ -153,6 +154,12 @@ class LauncherActivity : AppCompatActivity() {
     private fun forwardLayoutExtras(serviceIntent: Intent) {
         serviceIntent.putExtra(OverlayService.EXTRA_CORNER, intent.getStringExtra(OverlayService.EXTRA_CORNER))
         serviceIntent.putExtra(OverlayService.EXTRA_SIZE, intent.getStringExtra(OverlayService.EXTRA_SIZE))
+        if (intent.hasExtra(OverlayService.EXTRA_DOT)) {
+            serviceIntent.putExtra(
+                OverlayService.EXTRA_DOT,
+                intent.getBooleanExtra(OverlayService.EXTRA_DOT, false),
+            )
+        }
     }
 
     private fun openOverlaySettings() {

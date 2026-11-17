@@ -56,6 +56,9 @@ class OverlayService : Service() {
     private var language: AppLanguage? = null
     private var corner = OverlayCorner.BOTTOM_RIGHT
     private var size = OverlaySize.M
+    private var dot = false
+    private val handler = Handler(Looper.getMainLooper())
+    private val shrink = Runnable { window?.collapse() }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -109,6 +112,7 @@ class OverlayService : Service() {
                 corner = parseCorner(intent.getStringExtra(EXTRA_CORNER)) ?: corner
                 size = parseSize(intent.getStringExtra(EXTRA_SIZE)) ?: size
                 window?.applyLayout(corner, size)
+                if (intent.hasExtra(EXTRA_DOT)) applyDot(intent.getBooleanExtra(EXTRA_DOT, false))
             }
             return START_NOT_STICKY
         }
@@ -131,6 +135,7 @@ class OverlayService : Service() {
             if (BuildConfig.DEBUG) {
                 corner = parseCorner(intent?.getStringExtra(EXTRA_CORNER)) ?: OverlayCorner.BOTTOM_RIGHT
                 size = parseSize(intent?.getStringExtra(EXTRA_SIZE)) ?: OverlaySize.M
+                dot = intent?.getBooleanExtra(EXTRA_DOT, false) ?: false
             }
             settingsJob = scope.launch {
                 (application as App).container.settingsRepository.flow.collect(::applySettings)
@@ -217,6 +222,7 @@ class OverlayService : Service() {
             return
         }
         window = overlay
+        if (dot) applyDot(true)
         startPlayer(overlay, newUrls)
     }
 
@@ -248,6 +254,17 @@ class OverlayService : Service() {
 
     private fun forLog(url: String): String =
         (RtspUrl.parse(url) as? RtspUrlResult.Ok)?.url?.withoutUserInfo() ?: "invalid"
+
+    // Debug only. true: collapse to the dot after DOT_SHRINK_DELAY_MS (once, if already a dot just stay). false: expand.
+    private fun applyDot(wantDot: Boolean) {
+        val overlay = window ?: return
+        handler.removeCallbacks(shrink)
+        if (wantDot) {
+            if (!overlay.isCollapsed) handler.postDelayed(shrink, OverlayConstants.DOT_SHRINK_DELAY_MS)
+        } else {
+            overlay.expand()
+        }
+    }
 
     private fun parseCorner(value: String?): OverlayCorner? {
         if (value == null) return null
@@ -284,6 +301,7 @@ class OverlayService : Service() {
             .build()
 
     private fun releaseAll() {
+        handler.removeCallbacks(shrink)
         settingsJob?.cancel()
         settingsJob = null
         stateJob?.cancel()
@@ -311,6 +329,7 @@ class OverlayService : Service() {
         const val EXTRA_STREAM = "stream"
         const val EXTRA_CORNER = "corner"
         const val EXTRA_SIZE = "size"
+        const val EXTRA_DOT = "dot"
         const val ACTION_APPLY_LAYOUT = "com.example.keepaneyetv.action.APPLY_LAYOUT"
         private const val NOTIFICATION_ID = 1
         private const val TAG = PlayerConstants.LOG_TAG

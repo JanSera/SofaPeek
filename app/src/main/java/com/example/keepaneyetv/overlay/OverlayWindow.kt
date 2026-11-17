@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -66,17 +68,49 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     }
     private var lastState: ConnectionState? = null
     private val video = FrameLayout(context)
-    private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val dotView = DotView(context).apply { visibility = View.GONE }
+    private val hint = TextView(context).apply {
+        setText(R.string.overlay_dot_hint)
+        typeface = ResourcesCompat.getFont(context, R.font.inter)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_dot_hint_text_size))
+        setTextColor(ContextCompat.getColor(context, R.color.kae_text_muted))
+        includeFontPadding = false
+        val padH = resources.getDimensionPixelSize(R.dimen.kae_pill_padding_horizontal)
+        val padV = resources.getDimensionPixelSize(R.dimen.kae_pill_padding_vertical)
+        setPadding(padH, padV, padH, padV)
+        background = GradientDrawable().apply {
+            cornerRadius = 999f * resources.displayMetrics.density
+            setColor(ContextCompat.getColor(context, R.color.kae_overlay_pill))
+        }
+        visibility = View.GONE
+    }
+    // The card (full window or dot). The window view is windowRoot: card plus the dot hint pill.
+    private val root = FrameLayout(context)
+    private val windowRoot = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    private val handler = Handler(Looper.getMainLooper())
+    private val hideHint = Runnable {
+        hint.visibility = View.GONE
+        if (added) windowManager.updateViewLayout(windowRoot, params)
+    }
+    private var collapsed = false
+    private val cardBackground: GradientDrawable
+
+    val isCollapsed: Boolean get() = collapsed
 
     // Design 1 px border = 0.75 dp; getDimensionPixelSize gives at least one device pixel.
     private val stroke = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_stroke)
 
     init {
-        root.background = GradientDrawable().apply {
+        cardBackground = GradientDrawable().apply {
             cornerRadius = context.resources.getDimension(R.dimen.kae_overlay_radius)
             setColor(ContextCompat.getColor(context, R.color.kae_overlay_card))
             setStroke(stroke, ContextCompat.getColor(context, R.color.kae_stroke))
         }
+        root.background = cardBackground
         root.outlineProvider = ViewOutlineProvider.BACKGROUND
         root.clipToOutline = true
         root.setPadding(stroke, stroke, stroke, stroke)
@@ -92,9 +126,15 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         footer.addView(speaker, LinearLayout.LayoutParams(iconSize, iconSize))
         footer.addView(vuMeter, LinearLayout.LayoutParams(wrap, wrap).apply { marginStart = gap })
         footer.addView(caption, LinearLayout.LayoutParams(wrap, wrap))
-        root.addView(video, LinearLayout.LayoutParams(0, 0))
-        root.addView(footer, LinearLayout.LayoutParams(match, wrap))
+        content.addView(video, LinearLayout.LayoutParams(0, 0))
+        content.addView(footer, LinearLayout.LayoutParams(match, wrap))
+        val dotSize = context.resources.getDimensionPixelSize(R.dimen.kae_dot_size)
+        root.addView(content, FrameLayout.LayoutParams(wrap, wrap, Gravity.CENTER))
+        root.addView(dotView, FrameLayout.LayoutParams(dotSize, dotSize, Gravity.CENTER))
+        windowRoot.addView(root, LinearLayout.LayoutParams(wrap, wrap))
+        windowRoot.addView(hint, LinearLayout.LayoutParams(wrap, wrap))
         applyVideoSize()
+        placeHint()
     }
 
     private fun badgeParams() =
@@ -137,6 +177,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     fun render(state: ConnectionState) {
         if (!added) return
         lastState = state
+        dotView.render(state)
         badge.render(state)
         // The texture view stays visible: a hidden TextureView gets no surface and never renders.
         // Opaque views above it hide the video until the first frame and while offline.
@@ -160,13 +201,60 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     fun applyLayout(corner: OverlayCorner, size: OverlaySize) {
         this.corner = corner
         this.size = size
-        applyVideoSize()
+        if (!collapsed) applyVideoSize()
         applyGravity()
-        if (added) windowManager.updateViewLayout(root, params)
+        placeHint()
+        if (added) windowManager.updateViewLayout(windowRoot, params)
         Log.i(
             PlayerConstants.LOG_TAG,
-            "layout corner=${corner.short()} size=$size video=$videoSizeText x=${params.x} y=${params.y}",
+            "layout corner=${corner.short()} size=$size video=$videoSizeText x=${params.x} y=${params.y}" +
+                if (collapsed) " dot" else "",
         )
+    }
+
+    /** Shrinks the same window to the dot (UI_SPEC 4.3). The texture view stays attached and visible at 2x2 px. */
+    fun collapse() {
+        if (collapsed) return
+        collapsed = true
+        video.layoutParams = LinearLayout.LayoutParams(DOT_TEXTURE_PX, DOT_TEXTURE_PX)
+        footer.visibility = View.GONE
+        root.background = null
+        root.clipToOutline = false
+        root.setPadding(0, 0, 0, 0)
+        dotView.visibility = View.VISIBLE
+        hint.visibility = View.VISIBLE
+        handler.removeCallbacks(hideHint)
+        handler.postDelayed(hideHint, OverlayConstants.DOT_HINT_MS)
+        if (added) windowManager.updateViewLayout(windowRoot, params)
+        Log.i(PlayerConstants.LOG_TAG, "dot collapsed corner=${corner.short()}")
+    }
+
+    /** Restores the full window at the current corner and size. */
+    fun expand() {
+        if (!collapsed) return
+        collapsed = false
+        handler.removeCallbacks(hideHint)
+        hint.visibility = View.GONE
+        dotView.visibility = View.GONE
+        root.background = cardBackground
+        root.clipToOutline = true
+        root.setPadding(stroke, stroke, stroke, stroke)
+        footer.visibility = View.VISIBLE
+        applyVideoSize()
+        if (added) windowManager.updateViewLayout(windowRoot, params)
+        Log.i(PlayerConstants.LOG_TAG, "dot expanded corner=${corner.short()}")
+    }
+
+    // The hint sits on the inner side of the dot: right of it for left corners, left of it for right corners.
+    private fun placeHint() {
+        val left = corner == OverlayCorner.TOP_LEFT || corner == OverlayCorner.BOTTOM_LEFT
+        val gap = context.resources.getDimensionPixelSize(R.dimen.kae_dot_hint_gap)
+        windowRoot.removeView(hint)
+        hint.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { if (left) marginStart = gap else marginEnd = gap }
+        windowRoot.addView(hint, if (left) 1 else 0)
     }
 
     private fun applyVideoSize() {
@@ -201,15 +289,20 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     fun show() {
         if (added) return
         applyGravity()
-        windowManager.addView(root, params)
+        windowManager.addView(windowRoot, params)
         added = true
         Log.i(PlayerConstants.LOG_TAG, "overlay added")
     }
 
     fun hide() {
+        handler.removeCallbacks(hideHint)
         if (!added) return
         offlineView.stopTicking()
-        windowManager.removeView(root)
+        windowManager.removeView(windowRoot)
         added = false
+    }
+
+    private companion object {
+        const val DOT_TEXTURE_PX = 2
     }
 }
