@@ -94,7 +94,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     private val handler = Handler(Looper.getMainLooper())
     private val hideHint = Runnable {
         hint.visibility = View.GONE
-        if (added) windowManager.updateViewLayout(windowRoot, params)
+        pushLayout()
     }
     private var collapsed = false
     private val cardBackground: GradientDrawable
@@ -103,6 +103,27 @@ class OverlayWindow(private val context: Context, cameraName: String) {
 
     // Design 1 px border = 0.75 dp; getDimensionPixelSize gives at least one device pixel.
     private val stroke = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_stroke)
+
+    /** Called on the main thread when the window manager refuses an add or update. */
+    var onWindowRefused: (() -> Unit)? = null
+
+    private fun pushLayout() {
+        if (!added) return
+        try {
+            windowManager.updateViewLayout(windowRoot, params)
+        } catch (e: WindowManager.BadTokenException) {
+            refused()
+        } catch (e: SecurityException) {
+            refused()
+        } catch (e: IllegalArgumentException) {
+            refused()
+        }
+    }
+
+    private fun refused() {
+        added = false
+        onWindowRefused?.invoke()
+    }
 
     init {
         cardBackground = GradientDrawable().apply {
@@ -204,7 +225,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         if (!collapsed) applyVideoSize()
         applyGravity()
         placeHint()
-        if (added) windowManager.updateViewLayout(windowRoot, params)
+        pushLayout()
         Log.i(
             PlayerConstants.LOG_TAG,
             "layout corner=${corner.short()} size=$size video=$videoSizeText x=${params.x} y=${params.y}" +
@@ -225,7 +246,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         hint.visibility = View.VISIBLE
         handler.removeCallbacks(hideHint)
         handler.postDelayed(hideHint, OverlayConstants.DOT_HINT_MS)
-        if (added) windowManager.updateViewLayout(windowRoot, params)
+        pushLayout()
         Log.i(PlayerConstants.LOG_TAG, "dot collapsed corner=${corner.short()}")
     }
 
@@ -241,7 +262,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         root.setPadding(stroke, stroke, stroke, stroke)
         footer.visibility = View.VISIBLE
         applyVideoSize()
-        if (added) windowManager.updateViewLayout(windowRoot, params)
+        pushLayout()
         Log.i(PlayerConstants.LOG_TAG, "dot expanded corner=${corner.short()}")
     }
 
@@ -286,18 +307,31 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         OverlayCorner.BOTTOM_RIGHT -> "BR"
     }
 
-    fun show() {
-        if (added) return
+    /** Returns false if the window manager refused the window. The refusal is also reported to onWindowRefused. */
+    fun show(): Boolean {
+        if (added) return true
         applyGravity()
-        windowManager.addView(windowRoot, params)
+        try {
+            windowManager.addView(windowRoot, params)
+        } catch (e: WindowManager.BadTokenException) {
+            refused()
+            return false
+        } catch (e: SecurityException) {
+            refused()
+            return false
+        } catch (e: IllegalArgumentException) {
+            refused()
+            return false
+        }
         added = true
         Log.i(PlayerConstants.LOG_TAG, "overlay added")
+        return true
     }
 
     fun hide() {
         handler.removeCallbacks(hideHint)
-        if (!added) return
         offlineView.stopTicking()
+        if (!added) return
         windowManager.removeView(windowRoot)
         added = false
     }

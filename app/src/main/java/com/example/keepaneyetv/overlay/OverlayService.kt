@@ -1,5 +1,6 @@
 package com.example.keepaneyetv.overlay
 
+import android.app.AppOpsManager
 import android.app.Notification
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -11,9 +12,9 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.Display
-import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -76,6 +77,13 @@ class OverlayService : Service() {
         }
     }
 
+    private var appOps: AppOpsManager? = null
+    private val overlayOpListener = AppOpsManager.OnOpChangedListener { _, _ ->
+        handler.post {
+            if (!stopping && !Settings.canDrawOverlays(this)) stopOnce("overlay permission lost")
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         running = true
@@ -88,6 +96,9 @@ class OverlayService : Service() {
         )
         getSystemService(DisplayManager::class.java)
             ?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+        appOps = getSystemService(AppOpsManager::class.java)?.also {
+            it.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, overlayOpListener)
+        }
     }
 
     private fun stopOnce(reason: String) {
@@ -206,21 +217,11 @@ class OverlayService : Service() {
             "start transport=${if (forceTcp) "TCP" else "UDP"} stream=${newUrls.primaryLabel} " +
                 "url=${forLog(newUrls.primary)} fallback=${newUrls.fallback?.let(::forLog)}",
         )
+        if (stopping) return
         val overlay = OverlayWindow(ui, name)
         overlay.applyLayout(corner, size)
-        try {
-            overlay.show()
-        } catch (e: WindowManager.BadTokenException) {
-            Log.e(TAG, "overlay window refused: bad token")
-            releaseAll()
-            stopSelf()
-            return
-        } catch (e: SecurityException) {
-            Log.e(TAG, "overlay window refused: permission missing")
-            releaseAll()
-            stopSelf()
-            return
-        }
+        overlay.onWindowRefused = { stopOnce("overlay window refused") }
+        if (!overlay.show()) return
         window = overlay
         if (dot) applyDot(true)
         startPlayer(overlay, newUrls)
@@ -308,11 +309,16 @@ class OverlayService : Service() {
         stateJob = null
         player?.release()
         player = null
+        window?.onWindowRefused = null
         window?.hide()
         window = null
     }
 
     override fun onDestroy() {
+        stopping = true
+        appOps?.stopWatchingMode(overlayOpListener)
+        appOps = null
+        handler.removeCallbacksAndMessages(null)
         unregisterReceiver(screenOffReceiver)
         getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
         releaseAll()
