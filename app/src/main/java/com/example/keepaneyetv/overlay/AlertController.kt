@@ -1,0 +1,38 @@
+package com.example.keepaneyetv.overlay
+
+import com.example.keepaneyetv.detection.DetectionConstants
+
+enum class TriggerSource { SOUND, MOTION }
+
+class AlertController {
+    var pulsing: Boolean = false
+        private set
+    var audioOn: Boolean = false
+        private set
+    var expanded: Boolean = false
+        private set
+
+    private var hasTrigger = false
+    private var lastTriggerMs = 0L
+
+    fun trigger(source: TriggerSource, nowMs: Long) {
+        hasTrigger = true
+        lastTriggerMs = nowMs
+        update(nowMs)
+    }
+
+    /** Returns true when any output changed. */
+    fun tick(nowMs: Long): Boolean = update(nowMs)
+
+    private fun update(nowMs: Long): Boolean {
+        val elapsed = nowMs - lastTriggerMs
+        val p = hasTrigger && elapsed < DetectionConstants.PULSE_HOLD_MS
+        val a = hasTrigger && elapsed < DetectionConstants.AUDIO_ON_EVENT_HOLD_MS
+        val e = hasTrigger && elapsed < DetectionConstants.DOT_EXPAND_HOLD_MS
+        val changed = p != pulsing || a != audioOn || e != expanded
+        pulsing = p
+        audioOn = a
+        expanded = e
+        return changed
+    }
+}
