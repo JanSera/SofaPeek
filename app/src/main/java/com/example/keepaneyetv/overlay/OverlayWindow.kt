@@ -111,17 +111,22 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     /** Called on the main thread when the window manager refuses an add or update. */
     var onWindowRefused: (() -> Unit)? = null
 
-    private fun pushLayout() {
-        if (!added) return
+    /** Returns false when the window manager refused the update (the window is then removed). */
+    private fun pushLayout(): Boolean {
+        if (!added) return true
         try {
             windowManager.updateViewLayout(windowRoot, params)
         } catch (e: WindowManager.BadTokenException) {
             updateRefused()
+            return false
         } catch (e: SecurityException) {
             updateRefused()
+            return false
         } catch (e: IllegalArgumentException) {
             updateRefused()
+            return false
         }
+        return true
     }
 
     private fun updateRefused() {
@@ -261,7 +266,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         if (!collapsed) applyVideoSize()
         applyGravity()
         placeHint()
-        pushLayout()
+        if (!pushLayout()) return
         logLayout()
     }
 
@@ -287,8 +292,8 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         dotView.visibility = View.VISIBLE
         hint.visibility = View.VISIBLE
         handler.removeCallbacks(hideHint)
+        if (!pushLayout()) return
         handler.postDelayed(hideHint, OverlayConstants.DOT_HINT_MS)
-        pushLayout()
         Log.i(PlayerConstants.LOG_TAG, "dot collapsed corner=${corner.short()}")
     }
 
@@ -304,7 +309,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         root.setPadding(stroke, stroke, stroke, stroke)
         updateFooter()
         applyVideoSize()
-        pushLayout()
+        if (!pushLayout()) return
         logLayout()
         Log.i(PlayerConstants.LOG_TAG, "dot expanded corner=${corner.short()}")
     }

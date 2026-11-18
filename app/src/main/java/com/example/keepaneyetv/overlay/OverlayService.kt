@@ -30,8 +30,10 @@ import com.example.keepaneyetv.player.ConnectionState
 import com.example.keepaneyetv.player.PlayerConstants
 import com.example.keepaneyetv.settings.AppLanguage
 import com.example.keepaneyetv.settings.AppSettings
+import com.example.keepaneyetv.settings.Corner
 import com.example.keepaneyetv.settings.HideMode
 import com.example.keepaneyetv.settings.StreamQuality
+import com.example.keepaneyetv.settings.WindowSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -186,8 +188,17 @@ class OverlayService : Service() {
         cameraName = name
         language = settings.language
         // Layout, elements and dot: before the window exists the values are only stored (startPlayback uses them).
-        val newCorner = OverlayCorner.valueOf(settings.corner.name)
-        val newSize = OverlaySize.valueOf(settings.size.name)
+        val newCorner = when (settings.corner) {
+            Corner.TOP_LEFT -> OverlayCorner.TOP_LEFT
+            Corner.TOP_RIGHT -> OverlayCorner.TOP_RIGHT
+            Corner.BOTTOM_LEFT -> OverlayCorner.BOTTOM_LEFT
+            Corner.BOTTOM_RIGHT -> OverlayCorner.BOTTOM_RIGHT
+        }
+        val newSize = when (settings.size) {
+            WindowSize.S -> OverlaySize.S
+            WindowSize.M -> OverlaySize.M
+            WindowSize.L -> OverlaySize.L
+        }
         val layoutChanged = newCorner != corner || newSize != size
         val elementsChanged = settings.showCameraName != showName ||
             settings.showConnectionStatus != showStatus || settings.showSoundMeter != showMeter

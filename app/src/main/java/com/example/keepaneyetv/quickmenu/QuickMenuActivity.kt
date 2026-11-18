@@ -44,9 +44,11 @@ class QuickMenuActivity : AppCompatActivity() {
                             finish()
                         },
                         onStop = {
-                            startService(
-                                Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_STOP)
-                            )
+                            if (OverlayService.running) {
+                                startService(
+                                    Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_STOP)
+                                )
+                            }
                             finish()
                         },
                     )
