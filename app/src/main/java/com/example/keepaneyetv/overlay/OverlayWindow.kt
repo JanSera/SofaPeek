@@ -50,6 +50,12 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     // The views with text are rebuilt by updateTexts() when the language or the camera name changes.
     private var offlineView = OfflineView(context, cameraName).apply { visibility = View.GONE }
     private var badge = StatusBadgeView(context, cameraName)
+    private var eventBadge = EventBadgeView(context)
+    private val pulse = PulseBorderView(context)
+    private var eventSource: TriggerSource? = null
+    // Transparent margin around the card for the event ring. The window is this much larger on every side
+    // and applyGravity moves it out by the same amount, so the card never moves.
+    private val ringPad = context.resources.getDimensionPixelSize(R.dimen.kae_event_ring_max)
     private val speaker = ImageView(context).apply {
         setImageResource(R.drawable.ic_speaker)
         imageTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.kae_text_muted))
@@ -91,6 +97,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     }
     // The card (full window or dot). The window view is windowRoot: card plus the dot hint pill.
     private val root = FrameLayout(context)
+    private val cardHost = FrameLayout(context)
     private val windowRoot = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         // Overlay geometry is absolute: the dot hint stays on the inner side and the footer order does not flip in RTL.
@@ -162,6 +169,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         video.addView(placeholder, FrameLayout.LayoutParams(match, match))
         video.addView(offlineView, FrameLayout.LayoutParams(match, match))
         video.addView(badge, badgeParams())
+        video.addView(eventBadge, eventBadgeParams())
         val iconSize = context.resources.getDimensionPixelSize(R.dimen.kae_icon_size_small)
         val gap = context.resources.getDimensionPixelSize(R.dimen.kae_footer_gap)
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -173,7 +181,9 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         val dotSize = context.resources.getDimensionPixelSize(R.dimen.kae_dot_size)
         root.addView(content, FrameLayout.LayoutParams(wrap, wrap, Gravity.CENTER))
         root.addView(dotView, FrameLayout.LayoutParams(dotSize, dotSize, Gravity.CENTER))
-        windowRoot.addView(root, LinearLayout.LayoutParams(wrap, wrap))
+        cardHost.addView(root, FrameLayout.LayoutParams(wrap, wrap).apply { setMargins(ringPad, ringPad, ringPad, ringPad) })
+        cardHost.addView(pulse, FrameLayout.LayoutParams(match, match))
+        windowRoot.addView(cardHost, LinearLayout.LayoutParams(wrap, wrap))
         windowRoot.addView(hint, LinearLayout.LayoutParams(wrap, wrap))
         applyVideoSize()
         placeHint()
@@ -182,6 +192,13 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     private fun badgeParams() =
         FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.BOTTOM or Gravity.START
+            val inset = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_pill_inset)
+            setMargins(inset, inset, inset, inset)
+        }
+
+    private fun eventBadgeParams() =
+        FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.RIGHT
             val inset = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_pill_inset)
             setMargins(inset, inset, inset, inset)
         }
@@ -209,6 +226,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         offlineView.stopTicking()
         video.removeView(offlineView)
         video.removeView(badge)
+        video.removeView(eventBadge)
         footer.removeView(caption)
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         offlineView = OfflineView(ui, cameraName).apply {
@@ -216,15 +234,18 @@ class OverlayWindow(private val context: Context, cameraName: String) {
             showIcon(size != OverlaySize.S)
         }
         badge = StatusBadgeView(ui, cameraName)
+        eventBadge = EventBadgeView(ui)
         badge.showParts(showName, showStatus)
         caption = captionView(ui)
         hint.text = ui.getString(R.string.overlay_dot_hint)
         // Above the texture view and the placeholder, below the pill.
         video.addView(offlineView, 2, FrameLayout.LayoutParams(match, match))
         video.addView(badge, badgeParams())
+        video.addView(eventBadge, eventBadgeParams())
         footer.addView(caption, captionParams())
         lastState?.let { render(it) }
         updateFooter()
+        applyEvent()
     }
 
     /** Element toggles (board M4-d). */
@@ -246,6 +267,29 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         footer.visibility = if (!collapsed && (offline || showMeter)) View.VISIBLE else View.GONE
     }
 
+    /** Latest sound level for the VU meter. Cheap: the meter redraws only when the lit bar count changes. */
+    fun setSoundLevel(dbfs: Float) {
+        vuMeter.setLevel(dbfs)
+    }
+
+    /** The active event source, or null for no event. Kept while collapsed or offline and shown again after. */
+    fun setEvent(source: TriggerSource?) {
+        if (source == eventSource) return
+        eventSource = source
+        applyEvent()
+    }
+
+    // The only place that sets the event visuals: none while collapsed (dot) or offline.
+    private fun applyEvent() {
+        val on = eventSource != null && !collapsed && lastState !is ConnectionState.Offline
+        pulse.setActive(on)
+        eventBadge.show(if (on) eventSource else null)
+        vuMeter.setEvent(on)
+        speaker.imageTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(context, if (on) R.color.kae_event else R.color.kae_text_muted),
+        )
+    }
+
     fun render(state: ConnectionState) {
         if (!added) return
         lastState = state
@@ -262,6 +306,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
             offlineView.visibility = View.GONE
         }
         updateFooter()
+        applyEvent()
     }
 
     /** Before show() this only stores the values. After show() it updates the live window. */
@@ -282,7 +327,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         Log.i(
             PlayerConstants.LOG_TAG,
             "layout corner=${corner.short()} size=$size video=${rect.width}x${rect.height} " +
-                "x=${params.x} y=${params.y}" + if (collapsed) " dot" else "",
+                "x=${params.x + ringPad} y=${params.y + ringPad}" + if (collapsed) " dot" else "",
         )
     }
 
@@ -292,6 +337,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         collapsed = true
         video.layoutParams = LinearLayout.LayoutParams(DOT_TEXTURE_PX, DOT_TEXTURE_PX)
         updateFooter()
+        applyEvent()
         root.background = null
         root.clipToOutline = false
         root.setPadding(0, 0, 0, 0)
@@ -314,6 +360,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         root.clipToOutline = true
         root.setPadding(stroke, stroke, stroke, stroke)
         updateFooter()
+        applyEvent()
         applyVideoSize()
         if (!pushLayout()) return
         logLayout()
@@ -328,7 +375,11 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         hint.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { if (left) marginStart = gap else marginEnd = gap }
+        ).apply {
+            // The card host has ringPad of transparent margin on the inner side too: take it off the gap.
+            val m = gap - ringPad
+            if (left) marginStart = m else marginEnd = m
+        }
         windowRoot.addView(hint, if (left) 1 else 0)
     }
 
@@ -351,8 +402,9 @@ class OverlayWindow(private val context: Context, cameraName: String) {
             OverlayCorner.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.LEFT
             OverlayCorner.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.RIGHT
         }
-        params.x = (OverlayConstants.MARGIN_X_DP * metrics.density).roundToInt()
-        params.y = (OverlayConstants.MARGIN_Y_DP * metrics.density).roundToInt()
+        // The window has ringPad of transparent margin around the card: move it out so the card stays put.
+        params.x = (OverlayConstants.MARGIN_X_DP * metrics.density).roundToInt() - ringPad
+        params.y = (OverlayConstants.MARGIN_Y_DP * metrics.density).roundToInt() - ringPad
     }
 
     private fun OverlayCorner.short() = when (this) {
