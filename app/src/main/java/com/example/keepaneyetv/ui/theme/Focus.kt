@@ -27,6 +27,9 @@ import com.example.keepaneyetv.R
 private val KaeControlShape = RoundedCornerShape(10.5.dp)
 private val KaeSecondaryBorder = Color.White.copy(alpha = 0.16f)
 
+/** Border of an unselected option card in the settings option sheet (UI_SPEC 4.8). */
+val KaeOptionBorder = Color.White.copy(alpha = 0.12f)
+
 /** Draws focused / selected / selected+focused states. Makes the element focusable. */
 fun Modifier.kaeSelectable(selected: Boolean): Modifier = composed {
     var focused by remember { mutableStateOf(false) }

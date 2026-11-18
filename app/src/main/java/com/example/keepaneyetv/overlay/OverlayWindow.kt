@@ -1,8 +1,13 @@
 package com.example.keepaneyetv.overlay
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.TextureView
@@ -11,72 +16,240 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.player.ConnectionState
+import com.example.keepaneyetv.player.PlayerConstants
+import kotlin.math.roundToInt
 
-class OverlayWindow(private val context: Context) {
+class OverlayWindow(private val context: Context, cameraName: String) {
     val textureView = TextureView(context)
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private var added = false
+    private var corner = OverlayCorner.BOTTOM_RIGHT
+    private var size = OverlaySize.M
+    // Same flags on add and on every update. No FLAG_NOT_TOUCHABLE: TV has no touch input,
+    // and that flag caps the window alpha at 0.8 (Android 12+).
+    private val params = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        PixelFormat.TRANSLUCENT,
+    )
 
     private val placeholder = View(context).apply {
         setBackgroundColor(ContextCompat.getColor(context, R.color.kae_video_placeholder))
     }
-    private val offlineView = OfflineView(context).apply { visibility = View.GONE }
-    private val badge = StatusBadgeView(context)
-    private val footer = TextView(context).apply {
-        text = context.getString(R.string.overlay_offline_footer)
-        typeface = ResourcesCompat.getFont(context, R.font.inter)
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_caption_text_size))
-        setTextColor(ContextCompat.getColor(context, R.color.kae_text_muted))
-        includeFontPadding = false
+    // The views with text are rebuilt by updateTexts() when the language or the camera name changes.
+    private var offlineView = OfflineView(context, cameraName).apply { visibility = View.GONE }
+    private var badge = StatusBadgeView(context, cameraName)
+    private val speaker = ImageView(context).apply {
+        setImageResource(R.drawable.ic_speaker)
+        imageTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.kae_text_muted))
+    }
+    private val vuMeter = VuMeterView(context)
+    private var caption = captionView(context)
+    private val footer = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
         setPadding(
             resources.getDimensionPixelSize(R.dimen.kae_footer_padding_horizontal),
             resources.getDimensionPixelSize(R.dimen.kae_footer_padding_vertical),
             resources.getDimensionPixelSize(R.dimen.kae_footer_padding_horizontal),
             resources.getDimensionPixelSize(R.dimen.kae_footer_padding_vertical),
         )
+    }
+    private var lastState: ConnectionState? = null
+    private var showName = true
+    private var showStatus = true
+    private var showMeter = true
+    private val video = FrameLayout(context)
+    private val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val dotView = DotView(context).apply { visibility = View.GONE }
+    private val hint = TextView(context).apply {
+        setText(R.string.overlay_dot_hint)
+        typeface = ResourcesCompat.getFont(context, R.font.inter)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_dot_hint_text_size))
+        setTextColor(ContextCompat.getColor(context, R.color.kae_text_muted))
+        includeFontPadding = false
+        val padH = resources.getDimensionPixelSize(R.dimen.kae_pill_padding_horizontal)
+        val padV = resources.getDimensionPixelSize(R.dimen.kae_pill_padding_vertical)
+        setPadding(padH, padV, padH, padV)
+        val pill = GradientDrawable().apply {
+            setColor(ContextCompat.getColor(context, R.color.kae_overlay_pill))
+        }
+        background = pill
+        addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ -> pill.cornerRadius = (bottom - top) / 2f }
         visibility = View.GONE
     }
-    private val video = FrameLayout(context)
-    private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    // The card (full window or dot). The window view is windowRoot: card plus the dot hint pill.
+    private val root = FrameLayout(context)
+    private val windowRoot = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        // Overlay geometry is absolute: the dot hint stays on the inner side and the footer order does not flip in RTL.
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    private val handler = Handler(Looper.getMainLooper())
+    private val hideHint = Runnable {
+        hint.visibility = View.GONE
+        pushLayout()
+    }
+    private var collapsed = false
+    private val cardBackground: GradientDrawable
+
+    val isCollapsed: Boolean get() = collapsed
+
+    // Design 1 px border = 0.75 dp; getDimensionPixelSize gives at least one device pixel.
+    private val stroke = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_stroke)
+
+    /** Called on the main thread when the window manager refuses an add or update. */
+    var onWindowRefused: (() -> Unit)? = null
+
+    /** Returns false when the window manager refused the update (the window is then removed). */
+    private fun pushLayout(): Boolean {
+        if (!added) return true
+        try {
+            windowManager.updateViewLayout(windowRoot, params)
+        } catch (e: WindowManager.BadTokenException) {
+            updateRefused()
+            return false
+        } catch (e: SecurityException) {
+            updateRefused()
+            return false
+        } catch (e: IllegalArgumentException) {
+            updateRefused()
+            return false
+        }
+        return true
+    }
+
+    private fun updateRefused() {
+        // added = false would make hide() skip removeView, so drop the client window here.
+        try {
+            windowManager.removeViewImmediate(windowRoot)
+        } catch (e: IllegalArgumentException) {
+            // Already gone.
+        }
+        refused()
+    }
+
+    private fun refused() {
+        added = false
+        onWindowRefused?.invoke()
+    }
 
     init {
-        val metrics = context.resources.displayMetrics
-        // Design 1 px border = 0.75 dp; getDimensionPixelSize gives at least one device pixel.
-        val stroke = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_stroke)
-        root.background = GradientDrawable().apply {
+        cardBackground = GradientDrawable().apply {
             cornerRadius = context.resources.getDimension(R.dimen.kae_overlay_radius)
             setColor(ContextCompat.getColor(context, R.color.kae_overlay_card))
             setStroke(stroke, ContextCompat.getColor(context, R.color.kae_stroke))
         }
+        root.background = cardBackground
         root.outlineProvider = ViewOutlineProvider.BACKGROUND
         root.clipToOutline = true
         root.setPadding(stroke, stroke, stroke, stroke)
 
-        val videoWidth = (metrics.widthPixels * WIDTH_FRACTION).toInt() - 2 * stroke
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         video.addView(textureView, FrameLayout.LayoutParams(match, match))
         video.addView(placeholder, FrameLayout.LayoutParams(match, match))
         video.addView(offlineView, FrameLayout.LayoutParams(match, match))
-        video.addView(
-            badge,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.TOP or Gravity.START
-                val inset = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_pill_inset)
-                setMargins(inset, inset, inset, inset)
-            },
-        )
-        root.addView(video, LinearLayout.LayoutParams(videoWidth, videoWidth * 9 / 16))
-        root.addView(footer, LinearLayout.LayoutParams(match, ViewGroup.LayoutParams.WRAP_CONTENT))
+        video.addView(badge, badgeParams())
+        val iconSize = context.resources.getDimensionPixelSize(R.dimen.kae_icon_size_small)
+        val gap = context.resources.getDimensionPixelSize(R.dimen.kae_footer_gap)
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        footer.addView(speaker, LinearLayout.LayoutParams(iconSize, iconSize))
+        footer.addView(vuMeter, LinearLayout.LayoutParams(wrap, wrap).apply { marginStart = gap })
+        footer.addView(caption, captionParams())
+        content.addView(video, LinearLayout.LayoutParams(0, 0))
+        content.addView(footer, LinearLayout.LayoutParams(match, wrap))
+        val dotSize = context.resources.getDimensionPixelSize(R.dimen.kae_dot_size)
+        root.addView(content, FrameLayout.LayoutParams(wrap, wrap, Gravity.CENTER))
+        root.addView(dotView, FrameLayout.LayoutParams(dotSize, dotSize, Gravity.CENTER))
+        windowRoot.addView(root, LinearLayout.LayoutParams(wrap, wrap))
+        windowRoot.addView(hint, LinearLayout.LayoutParams(wrap, wrap))
+        applyVideoSize()
+        placeHint()
+    }
+
+    private fun badgeParams() =
+        FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.BOTTOM or Gravity.START
+            val inset = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_pill_inset)
+            setMargins(inset, inset, inset, inset)
+        }
+
+    // Takes the free width of the footer and is right-aligned in it (UI_SPEC 4.1).
+    private fun captionParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+    private fun captionView(ui: Context) = TextView(ui).apply {
+        gravity = Gravity.END
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        text = ui.getString(R.string.overlay_offline_footer)
+        typeface = ResourcesCompat.getFont(ui, R.font.inter)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_caption_text_size))
+        setTextColor(ContextCompat.getColor(ui, R.color.kae_text_muted))
+        includeFontPadding = false
+        visibility = View.GONE
+    }
+
+    /**
+     * Replaces the pill, the offline view and the footer caption with new ones drawn with [ui] (a context with
+     * the app language) and [cameraName]. The window and the texture view stay, so the video keeps playing.
+     */
+    fun updateTexts(ui: Context, cameraName: String) {
+        offlineView.stopTicking()
+        video.removeView(offlineView)
+        video.removeView(badge)
+        footer.removeView(caption)
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        offlineView = OfflineView(ui, cameraName).apply {
+            visibility = View.GONE
+            showIcon(size != OverlaySize.S)
+        }
+        badge = StatusBadgeView(ui, cameraName)
+        badge.showParts(showName, showStatus)
+        caption = captionView(ui)
+        hint.text = ui.getString(R.string.overlay_dot_hint)
+        // Above the texture view and the placeholder, below the pill.
+        video.addView(offlineView, 2, FrameLayout.LayoutParams(match, match))
+        video.addView(badge, badgeParams())
+        footer.addView(caption, captionParams())
+        lastState?.let { render(it) }
+        updateFooter()
+    }
+
+    /** Element toggles (board M4-d). */
+    fun applyElements(name: Boolean, status: Boolean, meter: Boolean) {
+        showName = name
+        showStatus = status
+        showMeter = meter
+        badge.showParts(name, status)
+        updateFooter()
+    }
+
+    // The only place that sets the footer, speaker, meter and caption visibility.
+    private fun updateFooter() {
+        val offline = lastState is ConnectionState.Offline
+        val meter = showMeter && !offline
+        speaker.visibility = if (meter) View.VISIBLE else View.GONE
+        vuMeter.visibility = if (meter) View.VISIBLE else View.GONE
+        caption.visibility = if (offline) View.VISIBLE else View.GONE
+        footer.visibility = if (!collapsed && (offline || showMeter)) View.VISIBLE else View.GONE
     }
 
     fun render(state: ConnectionState) {
         if (!added) return
+        lastState = state
+        dotView.render(state)
         badge.render(state)
         // The texture view stays visible: a hidden TextureView gets no surface and never renders.
         // Opaque views above it hide the video until the first frame and while offline.
@@ -84,45 +257,145 @@ class OverlayWindow(private val context: Context) {
         if (state is ConnectionState.Offline) {
             offlineView.render(state)
             offlineView.visibility = View.VISIBLE
-            footer.visibility = View.VISIBLE
         } else {
             offlineView.stopTicking()
             offlineView.visibility = View.GONE
-            footer.visibility = View.GONE
         }
+        updateFooter()
     }
 
-    fun show() {
-        if (added) return
+    /** Before show() this only stores the values. After show() it updates the live window. */
+    fun applyLayout(corner: OverlayCorner, size: OverlaySize) {
+        this.corner = corner
+        this.size = size
+        offlineView.showIcon(size != OverlaySize.S)
+        if (!collapsed) applyVideoSize()
+        applyGravity()
+        placeHint()
+        if (!pushLayout()) return
+        logLayout()
+    }
+
+    private fun logLayout() {
         val metrics = context.resources.displayMetrics
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            // No FLAG_NOT_TOUCHABLE: TV has no touch input, and that flag caps the window alpha at 0.8 (Android 12+).
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
-            x = (MARGIN_X_DP * metrics.density).toInt()
-            y = (MARGIN_Y_DP * metrics.density).toInt()
+        val rect = OverlayLayout.videoRect(metrics.widthPixels, metrics.heightPixels, metrics.density, corner, size)
+        Log.i(
+            PlayerConstants.LOG_TAG,
+            "layout corner=${corner.short()} size=$size video=${rect.width}x${rect.height} " +
+                "x=${params.x} y=${params.y}" + if (collapsed) " dot" else "",
+        )
+    }
+
+    /** Shrinks the same window to the dot (UI_SPEC 4.3). The texture view stays attached and visible at 2x2 px. */
+    fun collapse() {
+        if (collapsed) return
+        collapsed = true
+        video.layoutParams = LinearLayout.LayoutParams(DOT_TEXTURE_PX, DOT_TEXTURE_PX)
+        updateFooter()
+        root.background = null
+        root.clipToOutline = false
+        root.setPadding(0, 0, 0, 0)
+        dotView.visibility = View.VISIBLE
+        hint.visibility = View.VISIBLE
+        handler.removeCallbacks(hideHint)
+        if (!pushLayout()) return
+        handler.postDelayed(hideHint, OverlayConstants.DOT_HINT_MS)
+        Log.i(PlayerConstants.LOG_TAG, "dot collapsed corner=${corner.short()}")
+    }
+
+    /** Restores the full window at the current corner and size. */
+    fun expand() {
+        if (!collapsed) return
+        collapsed = false
+        handler.removeCallbacks(hideHint)
+        hint.visibility = View.GONE
+        dotView.visibility = View.GONE
+        root.background = cardBackground
+        root.clipToOutline = true
+        root.setPadding(stroke, stroke, stroke, stroke)
+        updateFooter()
+        applyVideoSize()
+        if (!pushLayout()) return
+        logLayout()
+        Log.i(PlayerConstants.LOG_TAG, "dot expanded corner=${corner.short()}")
+    }
+
+    // The hint sits on the inner side of the dot: right of it for left corners, left of it for right corners.
+    private fun placeHint() {
+        val left = corner == OverlayCorner.TOP_LEFT || corner == OverlayCorner.BOTTOM_LEFT
+        val gap = context.resources.getDimensionPixelSize(R.dimen.kae_dot_hint_gap)
+        windowRoot.removeView(hint)
+        hint.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { if (left) marginStart = gap else marginEnd = gap }
+        windowRoot.addView(hint, if (left) 1 else 0)
+    }
+
+    private fun applyVideoSize() {
+        val metrics = context.resources.displayMetrics
+        val rect = OverlayLayout.videoRect(metrics.widthPixels, metrics.heightPixels, metrics.density, corner, size)
+        // The card's outer width is the rect width; the border padding comes out of the video.
+        val w = rect.width - 2 * stroke
+        val h = w * 9 / 16
+        video.layoutParams = LinearLayout.LayoutParams(w, h)
+        // The footer is exactly as wide as the video: a long caption is cut, it never widens the card.
+        footer.layoutParams = LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun applyGravity() {
+        val metrics = context.resources.displayMetrics
+        params.gravity = when (corner) {
+            OverlayCorner.TOP_LEFT -> Gravity.TOP or Gravity.LEFT
+            OverlayCorner.TOP_RIGHT -> Gravity.TOP or Gravity.RIGHT
+            OverlayCorner.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.LEFT
+            OverlayCorner.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.RIGHT
         }
-        windowManager.addView(root, params)
+        params.x = (OverlayConstants.MARGIN_X_DP * metrics.density).roundToInt()
+        params.y = (OverlayConstants.MARGIN_Y_DP * metrics.density).roundToInt()
+    }
+
+    private fun OverlayCorner.short() = when (this) {
+        OverlayCorner.TOP_LEFT -> "TL"
+        OverlayCorner.TOP_RIGHT -> "TR"
+        OverlayCorner.BOTTOM_LEFT -> "BL"
+        OverlayCorner.BOTTOM_RIGHT -> "BR"
+    }
+
+    /** Returns false if the window manager refused the window. The refusal is also reported to onWindowRefused. */
+    fun show(): Boolean {
+        if (added) return true
+        applyGravity()
+        try {
+            windowManager.addView(windowRoot, params)
+        } catch (e: WindowManager.BadTokenException) {
+            refused()
+            return false
+        } catch (e: SecurityException) {
+            refused()
+            return false
+        } catch (e: IllegalArgumentException) {
+            refused()
+            return false
+        }
         added = true
+        Log.i(PlayerConstants.LOG_TAG, "overlay added")
+        return true
     }
 
     fun hide() {
-        if (!added) return
+        handler.removeCallbacks(hideHint)
         offlineView.stopTicking()
-        windowManager.removeView(root)
+        if (!added) return
+        try {
+            windowManager.removeView(windowRoot)
+        } catch (e: IllegalArgumentException) {
+            // Already gone.
+        }
         added = false
     }
 
     private companion object {
-        const val WIDTH_FRACTION = 0.30f
-        const val MARGIN_X_DP = 48
-        const val MARGIN_Y_DP = 27
+        const val DOT_TEXTURE_PX = 2
     }
 }

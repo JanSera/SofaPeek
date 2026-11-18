@@ -6,8 +6,12 @@ import android.app.NotificationManager
 import com.example.keepaneyetv.R
 
 class App : Application() {
+    lateinit var container: AppContainer
+        private set
+
     override fun onCreate() {
         super.onCreate()
+        container = AppContainer(this)
         val channel = NotificationChannel(
             CHANNEL_ID,
             getString(R.string.notification_channel_name),

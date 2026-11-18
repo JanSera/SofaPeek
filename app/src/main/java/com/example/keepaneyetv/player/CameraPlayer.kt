@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.TextureView
 import androidx.annotation.OptIn
+import com.example.keepaneyetv.BuildConfig
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -131,6 +132,15 @@ class CameraPlayer(
             if (released || exo == null || _state.value != ConnectionState.Playing) return
             logLag(exo, "periodic")
             mainHandler.postDelayed(this, PlayerConstants.LAG_LOG_INTERVAL_MS)
+        }
+    }
+
+    // Debug builds only: frame counter every 5 s while playing (proves rendering in dot mode).
+    private val frameLog = object : Runnable {
+        override fun run() {
+            if (released || _state.value != ConnectionState.Playing) return
+            Log.i(TAG, "frames=${attempt?.framesSinceFirst?.get()}")
+            mainHandler.postDelayed(this, FRAME_LOG_INTERVAL_MS)
         }
     }
 
@@ -268,6 +278,10 @@ class CameraPlayer(
                         Log.i(TAG, "no keyframe jump aheadMs=$aheadMs")
                     }
                 }
+                if (BuildConfig.DEBUG) {
+                    mainHandler.removeCallbacks(frameLog)
+                    mainHandler.postDelayed(frameLog, FRAME_LOG_INTERVAL_MS)
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -324,6 +338,7 @@ class CameraPlayer(
         mainHandler.removeCallbacks(stallCheck)
         mainHandler.removeCallbacks(lagLog)
         mainHandler.removeCallbacks(catchUp)
+        mainHandler.removeCallbacks(frameLog)
         mainHandler.removeCallbacks(connectTimeout)
         // Set before releasing: ExoPlayer.release() can call onPlayerError synchronously.
         retryPending = true
@@ -376,6 +391,7 @@ class CameraPlayer(
     private companion object {
         const val TAG = PlayerConstants.LOG_TAG
         const val SOUND_LOG_INTERVAL_MS = 1_000L
+        const val FRAME_LOG_INTERVAL_MS = 5_000L
         val DECODE_ERROR_CODES = setOf(
             PlaybackException.ERROR_CODE_DECODING_FAILED,
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
