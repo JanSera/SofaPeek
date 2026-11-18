@@ -28,4 +28,10 @@
     <dimen name="kae_dot_icon_size">15dp</dimen>
     <dimen name="kae_dot_hint_gap">9dp</dimen>
     <dimen name="kae_dot_hint_text_size">9sp</dimen>
+    <dimen name="kae_event_border">1.5dp</dimen>
+    <dimen name="kae_event_ring">4.5dp</dimen>
+    <dimen name="kae_event_ring_max">10.5dp</dimen>
+    <dimen name="kae_event_badge_text_size">9sp</dimen>
+    <dimen name="kae_event_badge_icon_size">10.5dp</dimen>
+    <dimen name="kae_event_badge_gap">4.5dp</dimen>
 </resources>

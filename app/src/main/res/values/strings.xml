@@ -31,6 +31,8 @@
     <string name="overlay_offline_reconnecting">Reconnecting in %1$d s · attempt %2$d</string>
     <string name="overlay_dot_hint">Monitoring – expands on sound or motion</string>
     <string name="overlay_offline_footer">Detection paused until the camera is back</string>
+    <string name="overlay_event_sound">Sound detected</string>
+    <string name="overlay_event_motion">Motion detected</string>
 
     <!-- M3-T4 -->
     <string name="settings_title">Settings</string>
@@ -194,4 +196,9 @@
     <string name="quickmenu_size_s" translatable="false">S</string>
     <string name="quickmenu_size_m" translatable="false">M</string>
     <string name="quickmenu_size_l" translatable="false">L</string>
+    <string name="overlay_caption_sound_motion">Watching sound &amp; motion</string>
+    <string name="overlay_caption_sound">Watching sound</string>
+    <string name="overlay_caption_motion">Watching motion</string>
+    <string name="overlay_caption_audio_event">Audio on for this event</string>
+    <string name="overlay_debug_level" translatable="false">%1$d / %2$d dBFS</string>
 </resources>

@@ -21,6 +21,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener
+import com.example.keepaneyetv.detection.DetectionConstants
+import com.example.keepaneyetv.detection.RmsAudioProcessor
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +56,18 @@ class CameraPlayer(
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
     private var player: ExoPlayer? = null
+    private var rms: RmsAudioProcessor? = null
+
+    /** Volume 0..1 for the camera audio. Main thread. Applied to the current player and to every new one. */
+    var volume: Float = 0f
+        set(value) {
+            field = value
+            player?.volume = value
+        }
+
+    /** Latest sound level in dBFS of the current player, or the floor when there is none. */
+    val soundLevelDbfs: Float
+        get() = rms?.levelDbfs(SystemClock.elapsedRealtime()) ?: DetectionConstants.SOUND_FLOOR_DBFS
 
     /**
      * State of one ExoPlayer instance. Playback-thread callbacks capture their own Attempt and
@@ -107,6 +122,15 @@ class CameraPlayer(
 
     private fun logLag(exo: ExoPlayer, what: String) {
         Log.i(TAG, "lag ms=${exo.bufferedPosition - exo.currentPosition} $what")
+    }
+
+    private val soundLog = object : Runnable {
+        override fun run() {
+            val level = rms ?: return
+            if (released || player == null) return
+            Log.i(TAG, "sound level dbfs=${"%.1f".format(Locale.ROOT, level.levelDbfs(SystemClock.elapsedRealtime()))}")
+            mainHandler.postDelayed(this, SOUND_LOG_INTERVAL_MS)
+        }
     }
 
     private val lagLog = object : Runnable {
@@ -186,8 +210,11 @@ class CameraPlayer(
                 PlayerConstants.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
             )
             .build()
-        val exo = ExoPlayer.Builder(context).setLoadControl(loadControl).build()
-        exo.volume = 0f
+        val processor = RmsAudioProcessor(SystemClock::elapsedRealtime)
+        val exo = ExoPlayer.Builder(context, CamRenderersFactory(context, processor))
+            .setLoadControl(loadControl)
+            .build()
+        exo.volume = volume
         exo.setVideoTextureView(textureView)
         exo.addAnalyticsListener(object : AnalyticsListener {
             override fun onVideoDecoderInitialized(
@@ -303,7 +330,12 @@ class CameraPlayer(
             .createMediaSource(MediaItem.fromUri(currentUrl))
         exo.setMediaSource(source)
         player = exo
+        rms = processor
         attempt = a
+        if (BuildConfig.DEBUG) {
+            mainHandler.removeCallbacks(soundLog)
+            mainHandler.postDelayed(soundLog, SOUND_LOG_INTERVAL_MS)
+        }
         exo.prepare()
         exo.playWhenReady = true
         mainHandler.removeCallbacks(connectTimeout)
@@ -331,6 +363,8 @@ class CameraPlayer(
         // Clear the field first so callbacks fired from release() are seen as stale.
         val old = player
         player = null
+        rms = null
+        mainHandler.removeCallbacks(soundLog)
         attempt?.let { a ->
             a.active = false
             a.frameListener?.let { old?.removeVideoFrameMetadataListener(it) }
@@ -365,6 +399,7 @@ class CameraPlayer(
 
     private companion object {
         const val TAG = PlayerConstants.LOG_TAG
+        const val SOUND_LOG_INTERVAL_MS = 1_000L
         const val FRAME_LOG_INTERVAL_MS = 5_000L
         val DECODE_ERROR_CODES = setOf(
             PlaybackException.ERROR_CODE_DECODING_FAILED,

@@ -30,6 +30,8 @@
     <string name="overlay_offline_reconnecting">Znovu za %1$d s · pokus %2$d</string>
     <string name="overlay_dot_hint">Sledování – zvětší se při zvuku nebo pohybu</string>
     <string name="overlay_offline_footer">Detekce je pozastavená, dokud se kamera nevrátí</string>
+    <string name="overlay_event_sound">Zachycen zvuk</string>
+    <string name="overlay_event_motion">Zachycen pohyb</string>
 
     <!-- M3-T4 -->
     <string name="settings_title">Nastavení</string>
@@ -190,4 +192,8 @@
     <string name="quickmenu_corner">Roh</string>
     <string name="quickmenu_stop">Ukončit sledování</string>
     <string name="quickmenu_hint">Zpět vás vrátí k filmu</string>
+    <string name="overlay_caption_sound_motion">Hlídám zvuk a pohyb</string>
+    <string name="overlay_caption_sound">Hlídám zvuk</string>
+    <string name="overlay_caption_motion">Hlídám pohyb</string>
+    <string name="overlay_caption_audio_event">Zvuk zapnutý kvůli události</string>
 </resources>
