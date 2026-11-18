@@ -18,7 +18,7 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.player.ConnectionState
 
-class OverlayWindow(private val context: Context) {
+class OverlayWindow(private val context: Context, cameraName: String) {
     val textureView = TextureView(context)
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private var added = false
@@ -26,22 +26,11 @@ class OverlayWindow(private val context: Context) {
     private val placeholder = View(context).apply {
         setBackgroundColor(ContextCompat.getColor(context, R.color.kae_video_placeholder))
     }
-    private val offlineView = OfflineView(context).apply { visibility = View.GONE }
-    private val badge = StatusBadgeView(context)
-    private val footer = TextView(context).apply {
-        text = context.getString(R.string.overlay_offline_footer)
-        typeface = ResourcesCompat.getFont(context, R.font.inter)
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_caption_text_size))
-        setTextColor(ContextCompat.getColor(context, R.color.kae_text_muted))
-        includeFontPadding = false
-        setPadding(
-            resources.getDimensionPixelSize(R.dimen.kae_footer_padding_horizontal),
-            resources.getDimensionPixelSize(R.dimen.kae_footer_padding_vertical),
-            resources.getDimensionPixelSize(R.dimen.kae_footer_padding_horizontal),
-            resources.getDimensionPixelSize(R.dimen.kae_footer_padding_vertical),
-        )
-        visibility = View.GONE
-    }
+    // The views with text are rebuilt by updateTexts() when the language or the camera name changes.
+    private var offlineView = OfflineView(context).apply { visibility = View.GONE }
+    private var badge = StatusBadgeView(context, cameraName)
+    private var footer = footerView(context)
+    private var lastState: ConnectionState? = null
     private val video = FrameLayout(context)
     private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
@@ -63,20 +52,56 @@ class OverlayWindow(private val context: Context) {
         video.addView(textureView, FrameLayout.LayoutParams(match, match))
         video.addView(placeholder, FrameLayout.LayoutParams(match, match))
         video.addView(offlineView, FrameLayout.LayoutParams(match, match))
-        video.addView(
-            badge,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.TOP or Gravity.START
-                val inset = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_pill_inset)
-                setMargins(inset, inset, inset, inset)
-            },
-        )
+        video.addView(badge, badgeParams())
         root.addView(video, LinearLayout.LayoutParams(videoWidth, videoWidth * 9 / 16))
         root.addView(footer, LinearLayout.LayoutParams(match, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
+    private fun badgeParams() =
+        FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.START
+            val inset = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_pill_inset)
+            setMargins(inset, inset, inset, inset)
+        }
+
+    private fun footerView(ui: Context) = TextView(ui).apply {
+        text = ui.getString(R.string.overlay_offline_footer)
+        typeface = ResourcesCompat.getFont(ui, R.font.inter)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_caption_text_size))
+        setTextColor(ContextCompat.getColor(ui, R.color.kae_text_muted))
+        includeFontPadding = false
+        setPadding(
+            resources.getDimensionPixelSize(R.dimen.kae_footer_padding_horizontal),
+            resources.getDimensionPixelSize(R.dimen.kae_footer_padding_vertical),
+            resources.getDimensionPixelSize(R.dimen.kae_footer_padding_horizontal),
+            resources.getDimensionPixelSize(R.dimen.kae_footer_padding_vertical),
+        )
+        visibility = View.GONE
+    }
+
+    /**
+     * Replaces the pill, the offline view and the footer with new ones drawn with [ui] (a context with
+     * the app language) and [cameraName]. The window and the texture view stay, so the video keeps playing.
+     */
+    fun updateTexts(ui: Context, cameraName: String) {
+        offlineView.stopTicking()
+        video.removeView(offlineView)
+        video.removeView(badge)
+        root.removeView(footer)
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        offlineView = OfflineView(ui).apply { visibility = View.GONE }
+        badge = StatusBadgeView(ui, cameraName)
+        footer = footerView(ui)
+        // Above the texture view and the placeholder, below the pill.
+        video.addView(offlineView, 2, FrameLayout.LayoutParams(match, match))
+        video.addView(badge, badgeParams())
+        root.addView(footer, LinearLayout.LayoutParams(match, ViewGroup.LayoutParams.WRAP_CONTENT))
+        lastState?.let { render(it) }
+    }
+
     fun render(state: ConnectionState) {
         if (!added) return
+        lastState = state
         badge.render(state)
         // The texture view stays visible: a hidden TextureView gets no surface and never renders.
         // Opaque views above it hide the video until the first frame and while offline.

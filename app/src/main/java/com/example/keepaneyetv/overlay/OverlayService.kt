@@ -17,12 +17,19 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.example.keepaneyetv.BuildConfig
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.app.App
+import com.example.keepaneyetv.app.LocaleHelper
+import com.example.keepaneyetv.camera.CameraConfig
+import com.example.keepaneyetv.camera.CameraUrls
+import com.example.keepaneyetv.camera.RtspUrl
+import com.example.keepaneyetv.camera.RtspUrlResult
 import com.example.keepaneyetv.player.CameraPlayer
 import com.example.keepaneyetv.player.ConnectionState
 import com.example.keepaneyetv.player.PlayerConstants
+import com.example.keepaneyetv.settings.AppLanguage
+import com.example.keepaneyetv.settings.AppSettings
+import com.example.keepaneyetv.settings.StreamQuality
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,6 +43,16 @@ class OverlayService : Service() {
     private var window: OverlayWindow? = null
     private var stopping = false
     private var stateJob: Job? = null
+    private var settingsJob: Job? = null
+    private var forceTcp = PlayerConstants.FORCE_RTP_TCP
+    private var qualityOverride: StreamQuality? = null
+    // What the overlay shows now; compared with each new settings value.
+    private var urls: CameraUrls.Urls? = null
+    // The first camera without its name: a change of it or of the quality rebuilds the URLs.
+    private var streamCamera: CameraConfig? = null
+    private var quality: StreamQuality? = null
+    private var cameraName: String? = null
+    private var language: AppLanguage? = null
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -91,28 +108,85 @@ class OverlayService : Service() {
             buildNotification(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
-        if (player == null) {
-            val forceTcp = intent?.getBooleanExtra(EXTRA_FORCE_TCP, PlayerConstants.FORCE_RTP_TCP)
+        if (settingsJob == null) {
+            forceTcp = intent?.getBooleanExtra(EXTRA_FORCE_TCP, PlayerConstants.FORCE_RTP_TCP)
                 ?: PlayerConstants.FORCE_RTP_TCP
-            val stream = if (intent?.getStringExtra(EXTRA_STREAM) == "main") "main" else "sub"
-            val url = if (stream == "main") {
-                BuildConfig.DEV_CAMERA_URL_MAIN
-            } else {
-                BuildConfig.DEV_CAMERA_URL_SUB
+            // Debug extra from the launcher: overrides the saved stream quality while this service runs.
+            qualityOverride = when (intent?.getStringExtra(EXTRA_STREAM)) {
+                "main" -> StreamQuality.HIGH
+                "sub" -> StreamQuality.LOW
+                else -> null
             }
-            if (url.isBlank()) {
-                Log.w(TAG, "no dev camera URL configured (stream=$stream)")
-                stopSelf()
-                return START_NOT_STICKY
+            settingsJob = scope.launch {
+                (application as App).container.settingsRepository.flow.collect(::applySettings)
             }
-            startPlayback(url, forceTcp, stream)
         }
         return START_NOT_STICKY
     }
 
-    private fun startPlayback(url: String, forceTcp: Boolean, stream: String) {
-        Log.i(TAG, "start transport=${if (forceTcp) "TCP" else "UDP"} stream=$stream")
-        val overlay = OverlayWindow(this)
+    /** Applies the settings the overlay uses now. Corner, size, audio and detection come in M4-M6. */
+    private fun applySettings(settings: AppSettings) {
+        val camera = settings.cameras.firstOrNull() ?: return stopOnce("no camera saved")
+        val newQuality = qualityOverride ?: settings.streamQuality
+        val newStreamCamera = camera.copy(name = "")
+        val current = urls
+        // Compare before decrypting: an emission for other settings never touches the KeyStore or stops the service.
+        val newUrls = if (current != null && newStreamCamera == streamCamera && newQuality == quality) {
+            current
+        } else {
+            val decrypt = (application as App).container.passwordCipher::decrypt
+            when (val result = CameraUrls.build(camera, newQuality, decrypt)) {
+                CameraUrls.PasswordUnreadable -> return stopOnce("saved password unreadable")
+                CameraUrls.InvalidUrl -> return stopOnce("saved camera URL invalid")
+                is CameraUrls.Urls -> result
+            }
+        }
+        streamCamera = newStreamCamera
+        // The overlay text follows the app language on every API level (plan M3 pitfall "Locale in the Service").
+        val ui = LocaleHelper.wrap(this, settings.language)
+        val name = camera.name.ifBlank { ui.getString(R.string.overlay_camera_name_default) }
+        val textsReason = when {
+            settings.language != language -> "language"
+            name != cameraName -> "name"
+            else -> null
+        }
+        val started = urls != null
+        val oldQuality = quality
+        quality = newQuality
+        cameraName = name
+        language = settings.language
+        when {
+            !started -> startPlayback(newUrls, ui, name)
+            // Only a change of the URLs, user or password reconnects; a name or language change does not.
+            newUrls != urls -> switchPlayer(newUrls, if (newQuality != oldQuality) "quality" else "camera")
+        }
+        if (started && textsReason != null) {
+            Log.i(TAG, "overlay texts updated reason=$textsReason")
+            window?.updateTexts(ui, name)
+        }
+    }
+
+    private fun switchPlayer(newUrls: CameraUrls.Urls, reason: String) {
+        val overlay = window ?: return
+        Log.i(
+            TAG,
+            "switch reason=$reason stream=${newUrls.primaryLabel} " +
+                "url=${forLog(newUrls.primary)} fallback=${newUrls.fallback?.let(::forLog)}",
+        )
+        // One player at a time: release the old decoder before the new player starts (plan M2 pitfalls).
+        stateJob?.cancel()
+        player?.release()
+        player = null
+        startPlayer(overlay, newUrls)
+    }
+
+    private fun startPlayback(newUrls: CameraUrls.Urls, ui: Context, name: String) {
+        Log.i(
+            TAG,
+            "start transport=${if (forceTcp) "TCP" else "UDP"} stream=${newUrls.primaryLabel} " +
+                "url=${forLog(newUrls.primary)} fallback=${newUrls.fallback?.let(::forLog)}",
+        )
+        val overlay = OverlayWindow(ui, name)
         try {
             overlay.show()
         } catch (e: WindowManager.BadTokenException) {
@@ -127,8 +201,20 @@ class OverlayService : Service() {
             return
         }
         window = overlay
-        val fallback = if (stream == "main") BuildConfig.DEV_CAMERA_URL_SUB.ifBlank { null } else null
-        val cam = CameraPlayer(this, overlay.textureView, url, forceTcp, fallback)
+        startPlayer(overlay, newUrls)
+    }
+
+    private fun startPlayer(overlay: OverlayWindow, newUrls: CameraUrls.Urls) {
+        urls = newUrls
+        val cam = CameraPlayer(
+            this,
+            overlay.textureView,
+            newUrls.primary,
+            forceTcp,
+            newUrls.fallback,
+            newUrls.primaryLabel,
+            newUrls.fallbackLabel.orEmpty(),
+        )
         stateJob = scope.launch {
             cam.state.collect { state ->
                 overlay.render(state)
@@ -144,14 +230,19 @@ class OverlayService : Service() {
         player = cam
     }
 
+    private fun forLog(url: String): String =
+        (RtspUrl.parse(url) as? RtspUrlResult.Ok)?.url?.withoutUserInfo() ?: "invalid"
+
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, App.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(getString(R.string.notification_title))
+            .setContentTitle(LocaleHelper.wrap(this).getString(R.string.notification_title))
             .setOngoing(true)
             .build()
 
     private fun releaseAll() {
+        settingsJob?.cancel()
+        settingsJob = null
         stateJob?.cancel()
         stateJob = null
         player?.release()

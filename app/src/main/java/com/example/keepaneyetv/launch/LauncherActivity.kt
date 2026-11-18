@@ -4,8 +4,9 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
-import androidx.activity.ComponentActivity
+import android.util.Log
 import androidx.activity.compose.setContent
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -18,26 +19,54 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.lifecycle.lifecycleScope
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.example.keepaneyetv.BuildConfig
 import com.example.keepaneyetv.R
+import com.example.keepaneyetv.app.App
+import com.example.keepaneyetv.camera.CameraConfig
 import com.example.keepaneyetv.onboarding.OverlayPermissionScreen
 import com.example.keepaneyetv.overlay.OverlayService
 import com.example.keepaneyetv.player.PlayerConstants
+import com.example.keepaneyetv.settings.SettingsActivity
 import com.example.keepaneyetv.ui.theme.KeepAnEyeTVTheme
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-class LauncherActivity : ComponentActivity() {
+class LauncherActivity : AppCompatActivity() {
     private var granted by mutableStateOf(false)
     private var settingsFailures by mutableIntStateOf(0)
     private var toggled = false
+    private var loaded = false
+    private var camera: CameraConfig? = null
+    private var passwordOk = true
 
     @OptIn(ExperimentalTvMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         toggled = savedInstanceState?.getBoolean(STATE_TOGGLED) ?: false
         settingsFailures = savedInstanceState?.getInt(STATE_FAILURES) ?: 0
+        val container = (application as App).container
+        lifecycleScope.launch {
+            camera = try {
+                container.settingsRepository.flow.first().cameras.firstOrNull()
+            } catch (e: IOException) {
+                // Never log the message. Route as without a camera: the form opens and can save again.
+                Log.w(PlayerConstants.LOG_TAG, "settings read failed: io error")
+                null
+            }
+            // KeyStore calls stay off the main thread.
+            passwordOk = withContext(Dispatchers.Default) {
+                camera?.encryptedPassword?.let { container.passwordCipher.decrypt(it) != null } ?: true
+            }
+            loaded = true
+            checkPermission()
+        }
         setContent {
             KeepAnEyeTVTheme {
                 Surface(Modifier.fillMaxSize(), shape = RectangleShape) {
@@ -64,9 +93,21 @@ class LauncherActivity : ComponentActivity() {
 
     private fun checkPermission() {
         granted = Settings.canDrawOverlays(this)
-        if (granted && !toggled) {
-            toggled = true
-            toggleService()
+        if (!loaded || toggled) return
+        when (LaunchRoute.decide(granted, camera, passwordOk, OverlayService.running)) {
+            LaunchRoute.Onboarding -> Unit
+            LaunchRoute.CameraForm -> {
+                toggled = true
+                startActivity(
+                    Intent(this, SettingsActivity::class.java)
+                        .putExtra(SettingsActivity.EXTRA_ONBOARDING, true)
+                )
+                finish()
+            }
+            LaunchRoute.StopService, LaunchRoute.StartService -> {
+                toggled = true
+                toggleService()
+            }
         }
     }
 

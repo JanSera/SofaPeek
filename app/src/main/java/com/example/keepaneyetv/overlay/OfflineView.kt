@@ -92,6 +92,7 @@ class OfflineView(context: Context) : LinearLayout(context) {
         CameraError.WrongCredentials -> R.string.overlay_error_wrong_credentials
         CameraError.NotFound -> R.string.overlay_error_not_found
         CameraError.UnsupportedFormat -> R.string.overlay_error_unsupported_format
+        CameraError.Refused -> R.string.overlay_error_refused
         CameraError.Unknown -> R.string.overlay_error_unknown
     }
 
