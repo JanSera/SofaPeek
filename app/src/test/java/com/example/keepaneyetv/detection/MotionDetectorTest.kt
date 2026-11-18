@@ -111,4 +111,21 @@ class MotionDetectorTest {
         assertFalse(d.onFrame(withBlock(20, 0), t)); t += 250
         assertTrue(d.onFrame(withBlock(30, 0), t))
     }
+
+    @Test
+    fun lightingChangeResetsConsecutiveCounter() {
+        val d = MotionDetector(params)
+        var t = settled(d, flat(50))
+        assertFalse(d.onFrame(withBlock(0, 0), t)) // changed frame, counts 1
+        t += 250
+        assertFalse(d.onFrame(flat(200), t)) // lighting change resets the counter
+        val lightingAt = t
+        t += 250
+        assertFalse(d.onFrame(flat(200), t)) // within settle time, stored as reference
+        t = lightingAt + params.settleMs
+        val dark = flat(200)
+        for (yy in 0 until 8) for (xx in 0 until 8) dark[yy * w + xx] = 0
+        // One changed frame after the settle time: counts 1 again, no trigger.
+        assertFalse(d.onFrame(dark, t))
+    }
 }

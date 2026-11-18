@@ -51,7 +51,12 @@ class FrameSampler(
         if (lastSampleMs != Long.MIN_VALUE && nowMs - lastSampleMs < DetectionConstants.MOTION_SAMPLE_INTERVAL_MS) return
         if (!view.isAvailable) return
         lastSampleMs = nowMs
-        view.getBitmap(bitmap)
+        try {
+            view.getBitmap(bitmap)
+        } catch (e: IllegalStateException) {
+            // The hardware rendering context could not be acquired: skip this sample.
+            return
+        }
         busy = true
         scope.launch(Dispatchers.Default) {
             bitmap.getPixels(

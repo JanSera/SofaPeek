@@ -14,7 +14,7 @@ class MotionDetector(
     var lastChangedRatio = 0f
         private set
 
-    /** Returns true when motion is detected at [nowMs]. [luma] is copied, not kept. */
+    /** Returns true when motion is detected at [nowMs]. [luma] is copied, not kept, and must have the frame size. */
     fun onFrame(luma: ByteArray, nowMs: Long): Boolean {
         if (!hasReference) {
             store(luma)
