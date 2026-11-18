@@ -12,7 +12,7 @@ class AlertController {
     var expanded: Boolean = false
         private set
 
-    /** Source of the latest trigger, or null before the first one. */
+    /** Source that started the current event, or null before the first one. */
     var lastSource: TriggerSource? = null
         private set
 
@@ -20,8 +20,10 @@ class AlertController {
     private var lastTriggerMs = 0L
 
     fun trigger(source: TriggerSource, nowMs: Long) {
+        // The source that started the event holds until the pulse ends.
+        val pulsingNow = hasTrigger && nowMs - lastTriggerMs < DetectionConstants.PULSE_HOLD_MS
+        if (!pulsingNow) lastSource = source
         hasTrigger = true
-        lastSource = source
         lastTriggerMs = nowMs
         update(nowMs)
     }

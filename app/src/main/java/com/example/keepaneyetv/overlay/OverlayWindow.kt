@@ -70,7 +70,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     private var watchMotion = false
     private var audioCaption = false
     private var captionRes = 0
-    // Debug builds only: dBFS and threshold, redrawn a few times per second.
+    // Debug builds only: dBFS, threshold and motion ratio, redrawn a few times per second.
     private val debugText: TextView? = if (BuildConfig.DEBUG) {
         TextView(context).apply {
             typeface = ResourcesCompat.getFont(context, R.font.inter)
@@ -83,7 +83,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         null
     }
     private var debugAtMs = 0L
-    private var debugShown = Int.MIN_VALUE
+    private var debugShown = Long.MIN_VALUE
     private val footer = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -239,7 +239,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     // Bottom-right of the video: the clock is top-left, the status pill bottom-left, the event badge top-right.
     // Fixed size from the widest text, so a text change never relayouts the window.
     private fun debugParams(view: TextView): FrameLayout.LayoutParams {
-        val width = Math.ceil(view.paint.measureText(ui.getString(R.string.overlay_debug_level, -96, -36)).toDouble()).toInt()
+        val width = Math.ceil(view.paint.measureText(ui.getString(R.string.overlay_debug_level, -96, -36, 100f)).toDouble()).toInt()
         val height = view.paint.getFontMetricsInt(null)
         return FrameLayout.LayoutParams(width, height).apply {
             gravity = Gravity.BOTTOM or Gravity.RIGHT
@@ -346,18 +346,19 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         footer.visibility = if (!collapsed && (offline || (anyElement && (meter || hasCaption)))) View.VISIBLE else View.GONE
     }
 
-    /** Debug builds only: current level and threshold, at most 4 times per second and only when the text changes. */
-    fun setDebugLevel(dbfs: Float, thresholdDbfs: Float) {
+    /** Debug builds only: current level, threshold and motion ratio in percent, at most 4 times per second and only when the text changes. */
+    fun setDebugLevel(dbfs: Float, thresholdDbfs: Float, motionRatio: Float) {
         val view = debugText ?: return
         val now = SystemClock.elapsedRealtime()
         if (now - debugAtMs < DEBUG_INTERVAL_MS) return
         debugAtMs = now
         val level = dbfs.roundToInt()
         val threshold = thresholdDbfs.roundToInt()
-        val key = level * 1000 + threshold
+        val permille = (motionRatio * 1000).roundToInt()
+        val key = (level * 1000 + threshold).toLong() * 10_000 + permille
         if (key == debugShown) return
         debugShown = key
-        view.text = ui.getString(R.string.overlay_debug_level, level, threshold)
+        view.text = ui.getString(R.string.overlay_debug_level, level, threshold, permille / 10f)
     }
 
     /** Latest sound level for the VU meter. Cheap: the meter redraws only when the lit bar count changes. */

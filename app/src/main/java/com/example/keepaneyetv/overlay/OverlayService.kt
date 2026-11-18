@@ -27,6 +27,8 @@ import com.example.keepaneyetv.camera.CameraUrls
 import com.example.keepaneyetv.camera.RtspUrl
 import com.example.keepaneyetv.camera.RtspUrlResult
 import com.example.keepaneyetv.detection.DetectionConstants
+import com.example.keepaneyetv.detection.FrameSampler
+import com.example.keepaneyetv.detection.MotionParams
 import com.example.keepaneyetv.detection.SoundDetector
 import com.example.keepaneyetv.detection.SoundParams
 import com.example.keepaneyetv.player.CameraPlayer
@@ -84,6 +86,9 @@ class OverlayService : Service() {
     private var soundParams = DetectionConstants.SOUND_MEDIUM
     private var soundOn = true
     private var motionOn = true
+    private var motionParams = DetectionConstants.MOTION_MEDIUM
+    private var frameSampler: FrameSampler? = null
+    private var lastMotionLogMs = 0L
     private var audioMode = AudioMode.ON_EVENT
     private var playing = false
     private var audioIsOn = false
@@ -97,7 +102,7 @@ class OverlayService : Service() {
             val now = SystemClock.elapsedRealtime()
             val level = player?.soundLevelDbfs ?: DetectionConstants.SOUND_FLOOR_DBFS
             overlay.setSoundLevel(level)
-            overlay.setDebugLevel(level, soundParams.thresholdDbfs)
+            overlay.setDebugLevel(level, soundParams.thresholdDbfs, frameSampler?.lastChangedRatio ?: 0f)
             if (playing && soundOn) {
                 val detector = soundDetector ?: SoundDetector(soundParams).also { soundDetector = it }
                 if (detector.onLevel(level, now)) {
@@ -107,10 +112,37 @@ class OverlayService : Service() {
             } else {
                 soundDetector = null
             }
+            updateMotion(overlay, now)
             alert.tick(now)
             applyAlert(overlay)
             if (window != null && !stopping) handler.postDelayed(this, DETECTION_TICK_MS)
         }
+    }
+
+    // Samples only while playing with motion detection on. A new sampler starts with a new reference frame.
+    private fun updateMotion(overlay: OverlayWindow, now: Long) {
+        if (!(playing && motionOn)) {
+            frameSampler?.let {
+                it.close()
+                frameSampler = null
+                Log.i(TAG, "motion sampling off playing=$playing motionOn=$motionOn")
+            }
+            return
+        }
+        val sampler = frameSampler ?: FrameSampler(overlay.textureView, scope, motionParams) { ratio ->
+            // A worker can finish after Offline or after motion was turned off, before the next tick closes the sampler.
+            if (!playing || !motionOn) return@FrameSampler
+            val at = SystemClock.elapsedRealtime()
+            if (at - lastMotionLogMs >= MOTION_LOG_INTERVAL_MS) {
+                lastMotionLogMs = at
+                Log.i(TAG, "motion trigger ratio=${"%.3f".format(Locale.ROOT, ratio)}")
+            }
+            alert.trigger(TriggerSource.MOTION, at)
+        }.also {
+            frameSampler = it
+            Log.i(TAG, "motion sampling on")
+        }
+        sampler.sample(now)
     }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -253,6 +285,12 @@ class OverlayService : Service() {
         val newParams = soundParamsFor(settings.soundSensitivity)
         if (newParams != soundParams) soundDetector = null
         soundParams = newParams
+        val newMotionParams = motionParamsFor(settings.motionSensitivity)
+        if (newMotionParams != motionParams) {
+            frameSampler?.close()
+            frameSampler = null
+        }
+        motionParams = newMotionParams
         soundOn = settings.soundDetection
         motionOn = settings.motionDetection
         audioMode = settings.audioMode
@@ -331,6 +369,7 @@ class OverlayService : Service() {
         stateJob = scope.launch {
             cam.state.collect { state ->
                 playing = state == ConnectionState.Playing
+                if (playing) frameSampler?.reset()
                 overlay.render(state)
                 when (state) {
                     ConnectionState.Connecting -> Log.i(TAG, "state=Connecting")
@@ -379,6 +418,12 @@ class OverlayService : Service() {
         Sensitivity.LOW -> DetectionConstants.SOUND_LOW
         Sensitivity.MEDIUM -> DetectionConstants.SOUND_MEDIUM
         Sensitivity.HIGH -> DetectionConstants.SOUND_HIGH
+    }
+
+    private fun motionParamsFor(sensitivity: Sensitivity): MotionParams = when (sensitivity) {
+        Sensitivity.LOW -> DetectionConstants.MOTION_LOW
+        Sensitivity.MEDIUM -> DetectionConstants.MOTION_MEDIUM
+        Sensitivity.HIGH -> DetectionConstants.MOTION_HIGH
     }
 
     // Reacts to changes of the alert outputs only. Called every tick; does nothing when nothing changed.
@@ -434,6 +479,8 @@ class OverlayService : Service() {
 
     private fun releaseAll() {
         handler.removeCallbacks(detectionTick)
+        frameSampler?.close()
+        frameSampler = null
         cancelShrink()
         settingsJob?.cancel()
         settingsJob = null
@@ -468,6 +515,7 @@ class OverlayService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val PERMISSION_RECHECK_MS = 500L
         private const val DETECTION_TICK_MS = 50L
+        private const val MOTION_LOG_INTERVAL_MS = 1000L
         private const val TAG = PlayerConstants.LOG_TAG
 
         @Volatile
