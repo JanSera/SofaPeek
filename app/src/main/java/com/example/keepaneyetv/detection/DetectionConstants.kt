@@ -7,6 +7,14 @@ data class SoundParams(
     val retriggerMs: Long,
 )
 
+data class MotionParams(
+    val pixelDelta: Int,
+    val areaRatio: Float,
+    val consecutiveFrames: Int,
+    val lightingRatio: Float,
+    val settleMs: Long,
+)
+
 object DetectionConstants {
     const val PULSE_HOLD_MS = 3000L
     const val AUDIO_ON_EVENT_HOLD_MS = 10000L
@@ -17,4 +25,12 @@ object DetectionConstants {
     val SOUND_LOW = SoundParams(thresholdDbfs = -24f, minDurationMs = 1500, gapToleranceMs = 300, retriggerMs = 1000)
     val SOUND_MEDIUM = SoundParams(thresholdDbfs = -30f, minDurationMs = 1000, gapToleranceMs = 300, retriggerMs = 1000)
     val SOUND_HIGH = SoundParams(thresholdDbfs = -36f, minDurationMs = 700, gapToleranceMs = 300, retriggerMs = 1000)
+
+    const val MOTION_SAMPLE_INTERVAL_MS = 250L
+    const val MOTION_FRAME_WIDTH = 64
+    const val MOTION_FRAME_HEIGHT = 36
+
+    val MOTION_LOW = MotionParams(pixelDelta = 35, areaRatio = 0.04f, consecutiveFrames = 3, lightingRatio = 0.5f, settleMs = 2000)
+    val MOTION_MEDIUM = MotionParams(pixelDelta = 25, areaRatio = 0.02f, consecutiveFrames = 2, lightingRatio = 0.5f, settleMs = 2000)
+    val MOTION_HIGH = MotionParams(pixelDelta = 18, areaRatio = 0.01f, consecutiveFrames = 2, lightingRatio = 0.5f, settleMs = 2000)
 }
