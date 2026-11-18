@@ -93,6 +93,8 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     private val root = FrameLayout(context)
     private val windowRoot = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
+        // Overlay geometry is absolute: the dot hint stays on the inner side and the footer order does not flip in RTL.
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
         gravity = Gravity.CENTER_VERTICAL
     }
     private val handler = Handler(Looper.getMainLooper())
@@ -340,10 +342,10 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     private fun applyGravity() {
         val metrics = context.resources.displayMetrics
         params.gravity = when (corner) {
-            OverlayCorner.TOP_LEFT -> Gravity.TOP or Gravity.START
-            OverlayCorner.TOP_RIGHT -> Gravity.TOP or Gravity.END
-            OverlayCorner.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.START
-            OverlayCorner.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.END
+            OverlayCorner.TOP_LEFT -> Gravity.TOP or Gravity.LEFT
+            OverlayCorner.TOP_RIGHT -> Gravity.TOP or Gravity.RIGHT
+            OverlayCorner.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.LEFT
+            OverlayCorner.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.RIGHT
         }
         params.x = (OverlayConstants.MARGIN_X_DP * metrics.density).roundToInt()
         params.y = (OverlayConstants.MARGIN_Y_DP * metrics.density).roundToInt()

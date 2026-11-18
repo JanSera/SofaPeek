@@ -166,7 +166,8 @@ class LauncherActivity : AppCompatActivity() {
                 toggled = true
                 startActivity(
                     Intent(this, QuickMenuActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        // A clean task: a Settings screen left behind is cleared, Back returns to what was playing.
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 )
                 finish()
             }
