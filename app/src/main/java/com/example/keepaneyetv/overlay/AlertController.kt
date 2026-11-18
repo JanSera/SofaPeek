@@ -12,11 +12,16 @@ class AlertController {
     var expanded: Boolean = false
         private set
 
+    /** Source of the latest trigger, or null before the first one. */
+    var lastSource: TriggerSource? = null
+        private set
+
     private var hasTrigger = false
     private var lastTriggerMs = 0L
 
     fun trigger(source: TriggerSource, nowMs: Long) {
         hasTrigger = true
+        lastSource = source
         lastTriggerMs = nowMs
         update(nowMs)
     }

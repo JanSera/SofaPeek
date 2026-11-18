@@ -196,4 +196,9 @@
     <string name="quickmenu_size_s" translatable="false">S</string>
     <string name="quickmenu_size_m" translatable="false">M</string>
     <string name="quickmenu_size_l" translatable="false">L</string>
+    <string name="overlay_caption_sound_motion">Watching sound &amp; motion</string>
+    <string name="overlay_caption_sound">Watching sound</string>
+    <string name="overlay_caption_motion">Watching motion</string>
+    <string name="overlay_caption_audio_event">Audio on for this event</string>
+    <string name="overlay_debug_level" translatable="false">%1$d / %2$d dBFS</string>
 </resources>

@@ -6,6 +6,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.Log
 import android.util.TypedValue
@@ -21,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
+import com.example.keepaneyetv.BuildConfig
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.player.ConnectionState
 import com.example.keepaneyetv.player.PlayerConstants
@@ -61,7 +63,26 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         imageTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.kae_text_muted))
     }
     private val vuMeter = VuMeterView(context)
+    private var ui = context
     private var caption = captionView(context)
+    // Caption state: the text is chosen in updateCaption(); captionRes avoids setting the same text again.
+    private var watchSound = false
+    private var watchMotion = false
+    private var audioCaption = false
+    private var captionRes = 0
+    // Debug builds only: dBFS and threshold, redrawn a few times per second.
+    private val debugText: TextView? = if (BuildConfig.DEBUG) {
+        TextView(context).apply {
+            typeface = ResourcesCompat.getFont(context, R.font.inter)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_caption_text_size))
+            setTextColor(ContextCompat.getColor(context, R.color.kae_text_muted))
+            includeFontPadding = false
+        }
+    } else {
+        null
+    }
+    private var debugAtMs = 0L
+    private var debugShown = Int.MIN_VALUE
     private val footer = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -97,7 +118,17 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     }
     // The card (full window or dot). The window view is windowRoot: card plus the dot hint pill.
     private val root = FrameLayout(context)
-    private val cardHost = FrameLayout(context)
+    // FrameLayout re-measures MATCH_PARENT children with the final size only when there are two or more.
+    // The pulse view is the only one, so the host measures it to its own size after its own measure.
+    private val cardHost = object : FrameLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            pulse.measure(
+                View.MeasureSpec.makeMeasureSpec(measuredWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(measuredHeight, View.MeasureSpec.EXACTLY),
+            )
+        }
+    }
     private val windowRoot = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         // Overlay geometry is absolute: the dot hint stays on the inner side and the footer order does not flip in RTL.
@@ -170,6 +201,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         video.addView(offlineView, FrameLayout.LayoutParams(match, match))
         video.addView(badge, badgeParams())
         video.addView(eventBadge, eventBadgeParams())
+        debugText?.let { video.addView(it, debugParams()) }
         val iconSize = context.resources.getDimensionPixelSize(R.dimen.kae_icon_size_small)
         val gap = context.resources.getDimensionPixelSize(R.dimen.kae_footer_gap)
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -203,6 +235,14 @@ class OverlayWindow(private val context: Context, cameraName: String) {
             setMargins(inset, inset, inset, inset)
         }
 
+    // Bottom-right of the video: the clock is top-left, the status pill bottom-left, the event badge top-right.
+    private fun debugParams() =
+        FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.BOTTOM or Gravity.RIGHT
+            val inset = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_pill_inset)
+            setMargins(inset, inset, inset, inset)
+        }
+
     // Takes the free width of the footer and is right-aligned in it (UI_SPEC 4.1).
     private fun captionParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
 
@@ -210,7 +250,6 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         gravity = Gravity.END
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-        text = ui.getString(R.string.overlay_offline_footer)
         typeface = ResourcesCompat.getFont(ui, R.font.inter)
         setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_caption_text_size))
         setTextColor(ContextCompat.getColor(ui, R.color.kae_text_muted))
@@ -223,6 +262,8 @@ class OverlayWindow(private val context: Context, cameraName: String) {
      * the app language) and [cameraName]. The window and the texture view stay, so the video keeps playing.
      */
     fun updateTexts(ui: Context, cameraName: String) {
+        this.ui = ui
+        captionRes = 0
         offlineView.stopTicking()
         video.removeView(offlineView)
         video.removeView(badge)
@@ -257,14 +298,61 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         updateFooter()
     }
 
+    /** Which detection the caption names (UI_SPEC 4.1). The caption follows the settings. */
+    fun setWatching(sound: Boolean, motion: Boolean) {
+        if (sound == watchSound && motion == watchMotion) return
+        watchSound = sound
+        watchMotion = motion
+        updateFooter()
+    }
+
+    /** "Audio on for this event" (UI_SPEC 4.2). */
+    fun setAudioCaption(on: Boolean) {
+        if (on == audioCaption) return
+        audioCaption = on
+        updateFooter()
+    }
+
+    private fun updateCaption(offline: Boolean) {
+        val res = when {
+            offline -> R.string.overlay_offline_footer
+            audioCaption -> R.string.overlay_caption_audio_event
+            watchSound && watchMotion -> R.string.overlay_caption_sound_motion
+            watchSound -> R.string.overlay_caption_sound
+            watchMotion -> R.string.overlay_caption_motion
+            else -> 0
+        }
+        if (res == captionRes) return
+        captionRes = res
+        caption.text = if (res == 0) "" else ui.getString(res)
+    }
+
     // The only place that sets the footer, speaker, meter and caption visibility.
     private fun updateFooter() {
         val offline = lastState is ConnectionState.Offline
         val meter = showMeter && !offline
+        updateCaption(offline)
+        val hasCaption = captionRes != 0
         speaker.visibility = if (meter) View.VISIBLE else View.GONE
         vuMeter.visibility = if (meter) View.VISIBLE else View.GONE
-        caption.visibility = if (offline) View.VISIBLE else View.GONE
-        footer.visibility = if (!collapsed && (offline || showMeter)) View.VISIBLE else View.GONE
+        caption.visibility = if (hasCaption) View.VISIBLE else View.GONE
+        // UI_SPEC 4.1: hidden when all window elements are off (or collapsed). An empty bar (no meter, no caption) is hidden too.
+        val anyElement = showMeter || showName || showStatus
+        footer.visibility = if (!collapsed && (offline || (anyElement && (meter || hasCaption)))) View.VISIBLE else View.GONE
+    }
+
+    /** Debug builds only: current level and threshold, at most 4 times per second and only when the text changes. */
+    fun setDebugLevel(dbfs: Float, thresholdDbfs: Float) {
+        val view = debugText ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - debugAtMs < DEBUG_INTERVAL_MS) return
+        debugAtMs = now
+        val level = dbfs.roundToInt()
+        val threshold = thresholdDbfs.roundToInt()
+        val key = level * 1000 + threshold
+        if (key == debugShown) return
+        debugShown = key
+        view.text = ui.getString(R.string.overlay_debug_level, level, threshold)
     }
 
     /** Latest sound level for the VU meter. Cheap: the meter redraws only when the lit bar count changes. */
@@ -449,5 +537,6 @@ class OverlayWindow(private val context: Context, cameraName: String) {
 
     private companion object {
         const val DOT_TEXTURE_PX = 2
+        const val DEBUG_INTERVAL_MS = 250L
     }
 }

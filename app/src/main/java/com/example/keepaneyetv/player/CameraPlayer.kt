@@ -58,6 +58,13 @@ class CameraPlayer(
     private var player: ExoPlayer? = null
     private var rms: RmsAudioProcessor? = null
 
+    /** Volume 0..1 for the camera audio. Main thread. Applied to the current player and to every new one. */
+    var volume: Float = 0f
+        set(value) {
+            field = value
+            player?.volume = value
+        }
+
     /** Latest sound level in dBFS of the current player, or the floor when there is none. */
     val soundLevelDbfs: Float
         get() = rms?.levelDbfs(SystemClock.elapsedRealtime()) ?: DetectionConstants.SOUND_FLOOR_DBFS
@@ -207,7 +214,7 @@ class CameraPlayer(
         val exo = ExoPlayer.Builder(context, CamRenderersFactory(context, processor))
             .setLoadControl(loadControl)
             .build()
-        exo.volume = 0f
+        exo.volume = volume
         exo.setVideoTextureView(textureView)
         exo.addAnalyticsListener(object : AnalyticsListener {
             override fun onVideoDecoderInitialized(
@@ -325,8 +332,10 @@ class CameraPlayer(
         player = exo
         rms = processor
         attempt = a
-        mainHandler.removeCallbacks(soundLog)
-        mainHandler.postDelayed(soundLog, SOUND_LOG_INTERVAL_MS)
+        if (BuildConfig.DEBUG) {
+            mainHandler.removeCallbacks(soundLog)
+            mainHandler.postDelayed(soundLog, SOUND_LOG_INTERVAL_MS)
+        }
         exo.prepare()
         exo.playWhenReady = true
         mainHandler.removeCallbacks(connectTimeout)
