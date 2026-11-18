@@ -28,6 +28,7 @@
     <string name="overlay_error_unknown">Chyba kamery</string>
     <string name="overlay_error_refused">Ke kameře se nelze přihlásit</string>
     <string name="overlay_offline_reconnecting">Znovu za %1$d s · pokus %2$d</string>
+    <string name="overlay_dot_hint">Sledování – zvětší se při zvuku nebo pohybu</string>
     <string name="overlay_offline_footer">Detekce je pozastavená, dokud se kamera nevrátí</string>
 
     <!-- M3-T4 -->

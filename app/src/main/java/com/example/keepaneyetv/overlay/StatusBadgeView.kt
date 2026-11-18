@@ -55,6 +55,18 @@ class StatusBadgeView(context: Context, cameraName: String) : LinearLayout(conte
         pillShape.cornerRadius = h / 2f
     }
 
+    /** Name off: dot + state. Status off: name only. Both off: the whole pill is hidden. */
+    fun showParts(showName: Boolean, showStatus: Boolean) {
+        name.visibility = if (showName) View.VISIBLE else View.GONE
+        dot.visibility = if (showStatus) View.VISIBLE else View.GONE
+        stateText.visibility = if (showStatus) View.VISIBLE else View.GONE
+        // The name sits first in the pill when the dot is hidden: no leading gap then.
+        (name.layoutParams as LayoutParams).leftMargin =
+            if (showStatus) resources.getDimensionPixelSize(R.dimen.kae_pill_gap) else 0
+        name.requestLayout()
+        visibility = if (showName || showStatus) View.VISIBLE else View.GONE
+    }
+
     fun render(state: ConnectionState) {
         val (color, label) = when (state) {
             ConnectionState.Connecting -> R.color.kae_text_muted to R.string.overlay_state_connecting

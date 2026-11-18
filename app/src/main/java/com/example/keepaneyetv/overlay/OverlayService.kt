@@ -18,7 +18,6 @@ import android.view.Display
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.example.keepaneyetv.BuildConfig
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.app.App
 import com.example.keepaneyetv.app.LocaleHelper
@@ -31,6 +30,7 @@ import com.example.keepaneyetv.player.ConnectionState
 import com.example.keepaneyetv.player.PlayerConstants
 import com.example.keepaneyetv.settings.AppLanguage
 import com.example.keepaneyetv.settings.AppSettings
+import com.example.keepaneyetv.settings.HideMode
 import com.example.keepaneyetv.settings.StreamQuality
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +58,9 @@ class OverlayService : Service() {
     private var corner = OverlayCorner.BOTTOM_RIGHT
     private var size = OverlaySize.M
     private var dot = false
+    private var showName = true
+    private var showStatus = true
+    private var showMeter = true
     private val handler = Handler(Looper.getMainLooper())
     private val shrink = Runnable { window?.collapse() }
 
@@ -125,19 +128,6 @@ class OverlayService : Service() {
             }
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_APPLY_LAYOUT) {
-            if (window == null) {
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            if (BuildConfig.DEBUG) {
-                corner = parseCorner(intent.getStringExtra(EXTRA_CORNER), "keeping current") ?: corner
-                size = parseSize(intent.getStringExtra(EXTRA_SIZE), "keeping current") ?: size
-                window?.applyLayout(corner, size)
-                if (intent.hasExtra(EXTRA_DOT)) applyDot(intent.getBooleanExtra(EXTRA_DOT, false))
-            }
-            return START_NOT_STICKY
-        }
         // First call on the start path: the OS requires startForeground shortly after start.
         ServiceCompat.startForeground(
             this,
@@ -154,11 +144,6 @@ class OverlayService : Service() {
                 "sub" -> StreamQuality.LOW
                 else -> null
             }
-            if (BuildConfig.DEBUG) {
-                corner = parseCorner(intent?.getStringExtra(EXTRA_CORNER)) ?: OverlayCorner.BOTTOM_RIGHT
-                size = parseSize(intent?.getStringExtra(EXTRA_SIZE)) ?: OverlaySize.M
-                dot = intent?.getBooleanExtra(EXTRA_DOT, false) ?: false
-            }
             settingsJob = scope.launch {
                 (application as App).container.settingsRepository.flow.collect(::applySettings)
             }
@@ -166,7 +151,10 @@ class OverlayService : Service() {
         return START_NOT_STICKY
     }
 
-    /** Applies the settings the overlay uses now. Corner, size, audio and detection come in M4-M6. */
+    /**
+     * Applies the settings the overlay uses now: camera and stream quality, language and name, corner, size,
+     * element toggles and hide mode. Audio and detection come in M5-M6.
+     */
     private fun applySettings(settings: AppSettings) {
         val camera = settings.cameras.firstOrNull() ?: return stopOnce("no camera saved")
         val newQuality = qualityOverride ?: settings.streamQuality
@@ -197,6 +185,20 @@ class OverlayService : Service() {
         quality = newQuality
         cameraName = name
         language = settings.language
+        // Layout, elements and dot: before the window exists the values are only stored (startPlayback uses them).
+        val newCorner = OverlayCorner.valueOf(settings.corner.name)
+        val newSize = OverlaySize.valueOf(settings.size.name)
+        val layoutChanged = newCorner != corner || newSize != size
+        val elementsChanged = settings.showCameraName != showName ||
+            settings.showConnectionStatus != showStatus || settings.showSoundMeter != showMeter
+        val newDot = settings.hideMode == HideMode.DOT
+        val dotChanged = newDot != dot
+        corner = newCorner
+        size = newSize
+        showName = settings.showCameraName
+        showStatus = settings.showConnectionStatus
+        showMeter = settings.showSoundMeter
+        dot = newDot
         when {
             !started -> startPlayback(newUrls, ui, name)
             // Only a change of the URLs, user or password reconnects; a name or language change does not.
@@ -205,6 +207,11 @@ class OverlayService : Service() {
         if (started && textsReason != null) {
             Log.i(TAG, "overlay texts updated reason=$textsReason")
             window?.updateTexts(ui, name)
+        }
+        if (started) {
+            if (layoutChanged) window?.applyLayout(corner, size)
+            if (elementsChanged) window?.applyElements(showName, showStatus, showMeter)
+            if (dotChanged) applyDot(dot)
         }
     }
 
@@ -231,6 +238,7 @@ class OverlayService : Service() {
         if (stopping) return
         val overlay = OverlayWindow(ui, name)
         overlay.applyLayout(corner, size)
+        overlay.applyElements(showName, showStatus, showMeter)
         overlay.onWindowRefused = { stopOnce("overlay window refused") }
         if (!overlay.show()) return
         window = overlay
@@ -267,7 +275,7 @@ class OverlayService : Service() {
     private fun forLog(url: String): String =
         (RtspUrl.parse(url) as? RtspUrlResult.Ok)?.url?.withoutUserInfo() ?: "invalid"
 
-    // Debug only. true: collapse to the dot after DOT_SHRINK_DELAY_MS (once, if already a dot just stay). false: expand.
+    // true: collapse to the dot after DOT_SHRINK_DELAY_MS. false: cancel a pending shrink and expand.
     private fun applyDot(wantDot: Boolean) {
         val overlay = window ?: return
         handler.removeCallbacks(shrink)
@@ -275,33 +283,6 @@ class OverlayService : Service() {
             if (!overlay.isCollapsed) handler.postDelayed(shrink, OverlayConstants.DOT_SHRINK_DELAY_MS)
         } else {
             overlay.expand()
-        }
-    }
-
-    private fun parseCorner(value: String?, fallback: String = "using default"): OverlayCorner? {
-        if (value == null) return null
-        return when (value) {
-            "TL" -> OverlayCorner.TOP_LEFT
-            "TR" -> OverlayCorner.TOP_RIGHT
-            "BL" -> OverlayCorner.BOTTOM_LEFT
-            "BR" -> OverlayCorner.BOTTOM_RIGHT
-            else -> {
-                Log.w(TAG, "unknown corner extra, $fallback")
-                null
-            }
-        }
-    }
-
-    private fun parseSize(value: String?, fallback: String = "using default"): OverlaySize? {
-        if (value == null) return null
-        return when (value) {
-            "S" -> OverlaySize.S
-            "M" -> OverlaySize.M
-            "L" -> OverlaySize.L
-            else -> {
-                Log.w(TAG, "unknown size extra, $fallback")
-                null
-            }
         }
     }
 
@@ -344,10 +325,6 @@ class OverlayService : Service() {
         const val ACTION_STOP = "com.example.keepaneyetv.action.STOP"
         const val EXTRA_FORCE_TCP = "force_tcp"
         const val EXTRA_STREAM = "stream"
-        const val EXTRA_CORNER = "corner"
-        const val EXTRA_SIZE = "size"
-        const val EXTRA_DOT = "dot"
-        const val ACTION_APPLY_LAYOUT = "com.example.keepaneyetv.action.APPLY_LAYOUT"
         private const val NOTIFICATION_ID = 1
         private const val PERMISSION_RECHECK_MS = 500L
         private const val TAG = PlayerConstants.LOG_TAG

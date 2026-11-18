@@ -10,15 +10,13 @@ import android.widget.ImageView
 import androidx.core.content.ContextCompat
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.player.ConnectionState
-import kotlin.math.roundToInt
 
 /** Dot mode circle with the eye icon (UI_SPEC 4.3). The eye color follows the connection state. */
 class DotView(context: Context) : FrameLayout(context) {
     private val eye = ImageView(context).apply { setImageResource(R.drawable.ic_eye) }
 
     init {
-        // Design 1 px border = 0.75 dp; at least one device pixel.
-        val stroke = (resources.displayMetrics.density * 0.75f).roundToInt().coerceAtLeast(1)
+        val stroke = resources.getDimensionPixelSize(R.dimen.kae_overlay_stroke)
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(ContextCompat.getColor(context, R.color.kae_overlay_card))

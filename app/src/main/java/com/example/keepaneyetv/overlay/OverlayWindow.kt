@@ -6,6 +6,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -66,6 +67,9 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         )
     }
     private var lastState: ConnectionState? = null
+    private var showName = true
+    private var showStatus = true
+    private var showMeter = true
     private val video = FrameLayout(context)
     private val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val dotView = DotView(context).apply { visibility = View.GONE }
@@ -78,10 +82,11 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         val padH = resources.getDimensionPixelSize(R.dimen.kae_pill_padding_horizontal)
         val padV = resources.getDimensionPixelSize(R.dimen.kae_pill_padding_vertical)
         setPadding(padH, padV, padH, padV)
-        background = GradientDrawable().apply {
-            cornerRadius = 999f * resources.displayMetrics.density
+        val pill = GradientDrawable().apply {
             setColor(ContextCompat.getColor(context, R.color.kae_overlay_pill))
         }
+        background = pill
+        addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ -> pill.cornerRadius = (bottom - top) / 2f }
         visibility = View.GONE
     }
     // The card (full window or dot). The window view is windowRoot: card plus the dot hint pill.
@@ -155,7 +160,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         footer.addView(speaker, LinearLayout.LayoutParams(iconSize, iconSize))
         footer.addView(vuMeter, LinearLayout.LayoutParams(wrap, wrap).apply { marginStart = gap })
-        footer.addView(caption, LinearLayout.LayoutParams(wrap, wrap))
+        footer.addView(caption, captionParams())
         content.addView(video, LinearLayout.LayoutParams(0, 0))
         content.addView(footer, LinearLayout.LayoutParams(match, wrap))
         val dotSize = context.resources.getDimensionPixelSize(R.dimen.kae_dot_size)
@@ -174,7 +179,13 @@ class OverlayWindow(private val context: Context, cameraName: String) {
             setMargins(inset, inset, inset, inset)
         }
 
+    // Takes the free width of the footer and is right-aligned in it (UI_SPEC 4.1).
+    private fun captionParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
     private fun captionView(ui: Context) = TextView(ui).apply {
+        gravity = Gravity.END
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
         text = ui.getString(R.string.overlay_offline_footer)
         typeface = ResourcesCompat.getFont(ui, R.font.inter)
         setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_caption_text_size))
@@ -193,15 +204,36 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         video.removeView(badge)
         footer.removeView(caption)
         val match = ViewGroup.LayoutParams.MATCH_PARENT
-        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         offlineView = OfflineView(ui).apply { visibility = View.GONE }
         badge = StatusBadgeView(ui, cameraName)
+        badge.showParts(showName, showStatus)
         caption = captionView(ui)
+        hint.text = ui.getString(R.string.overlay_dot_hint)
         // Above the texture view and the placeholder, below the pill.
         video.addView(offlineView, 2, FrameLayout.LayoutParams(match, match))
         video.addView(badge, badgeParams())
-        footer.addView(caption, LinearLayout.LayoutParams(wrap, wrap))
+        footer.addView(caption, captionParams())
         lastState?.let { render(it) }
+        updateFooter()
+    }
+
+    /** Element toggles (board M4-d). */
+    fun applyElements(name: Boolean, status: Boolean, meter: Boolean) {
+        showName = name
+        showStatus = status
+        showMeter = meter
+        badge.showParts(name, status)
+        updateFooter()
+    }
+
+    // The only place that sets the footer, speaker, meter and caption visibility.
+    private fun updateFooter() {
+        val offline = lastState is ConnectionState.Offline
+        val meter = showMeter && !offline
+        speaker.visibility = if (meter) View.VISIBLE else View.GONE
+        vuMeter.visibility = if (meter) View.VISIBLE else View.GONE
+        caption.visibility = if (offline) View.VISIBLE else View.GONE
+        footer.visibility = if (!collapsed && (offline || showMeter)) View.VISIBLE else View.GONE
     }
 
     fun render(state: ConnectionState) {
@@ -215,16 +247,11 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         if (state is ConnectionState.Offline) {
             offlineView.render(state)
             offlineView.visibility = View.VISIBLE
-            speaker.visibility = View.GONE
-            vuMeter.visibility = View.GONE
-            caption.visibility = View.VISIBLE
         } else {
             offlineView.stopTicking()
             offlineView.visibility = View.GONE
-            speaker.visibility = View.VISIBLE
-            vuMeter.visibility = View.VISIBLE
-            caption.visibility = View.GONE
         }
+        updateFooter()
     }
 
     /** Before show() this only stores the values. After show() it updates the live window. */
@@ -253,7 +280,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         if (collapsed) return
         collapsed = true
         video.layoutParams = LinearLayout.LayoutParams(DOT_TEXTURE_PX, DOT_TEXTURE_PX)
-        footer.visibility = View.GONE
+        updateFooter()
         root.background = null
         root.clipToOutline = false
         root.setPadding(0, 0, 0, 0)
@@ -275,7 +302,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         root.background = cardBackground
         root.clipToOutline = true
         root.setPadding(stroke, stroke, stroke, stroke)
-        footer.visibility = View.VISIBLE
+        updateFooter()
         applyVideoSize()
         pushLayout()
         logLayout()
@@ -301,6 +328,8 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         val w = rect.width - 2 * stroke
         val h = w * 9 / 16
         video.layoutParams = LinearLayout.LayoutParams(w, h)
+        // The footer is exactly as wide as the video: a long caption is cut, it never widens the card.
+        footer.layoutParams = LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     private fun applyGravity() {

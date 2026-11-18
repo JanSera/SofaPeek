@@ -30,7 +30,11 @@ import com.example.keepaneyetv.camera.CameraConfig
 import com.example.keepaneyetv.onboarding.OverlayPermissionScreen
 import com.example.keepaneyetv.overlay.OverlayService
 import com.example.keepaneyetv.player.PlayerConstants
+import com.example.keepaneyetv.settings.Corner
+import com.example.keepaneyetv.settings.HideMode
 import com.example.keepaneyetv.settings.SettingsActivity
+import com.example.keepaneyetv.settings.SettingsRepository
+import com.example.keepaneyetv.settings.WindowSize
 import com.example.keepaneyetv.ui.theme.KeepAnEyeTVTheme
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +57,15 @@ class LauncherActivity : AppCompatActivity() {
         settingsFailures = savedInstanceState?.getInt(STATE_FAILURES) ?: 0
         val container = (application as App).container
         lifecycleScope.launch {
+            // Debug extras go into the settings before anything is toggled or started.
+            val wroteExtras = BuildConfig.DEBUG && savedInstanceState == null &&
+                writeDebugExtras(container.settingsRepository)
+            if (wroteExtras && OverlayService.running) {
+                // The service follows the settings flow; it is not stopped.
+                toggled = true
+                finish()
+                return@launch
+            }
             camera = try {
                 container.settingsRepository.flow.first().cameras.firstOrNull()
             } catch (e: IOException) {
@@ -120,17 +133,7 @@ class LauncherActivity : AppCompatActivity() {
     private fun toggleService() {
         val serviceIntent = Intent(this, OverlayService::class.java)
         if (OverlayService.running) {
-            val hasLayoutExtras = BuildConfig.DEBUG && (
-                intent.hasExtra(OverlayService.EXTRA_CORNER) ||
-                    intent.hasExtra(OverlayService.EXTRA_SIZE) ||
-                    intent.hasExtra(OverlayService.EXTRA_DOT)
-                )
-            if (hasLayoutExtras) {
-                forwardLayoutExtras(serviceIntent)
-                startService(serviceIntent.setAction(OverlayService.ACTION_APPLY_LAYOUT))
-            } else {
-                startService(serviceIntent.setAction(OverlayService.ACTION_STOP))
-            }
+            startService(serviceIntent.setAction(OverlayService.ACTION_STOP))
         } else {
             if (BuildConfig.DEBUG) {
                 if (intent.hasExtra(OverlayService.EXTRA_FORCE_TCP)) {
@@ -146,22 +149,63 @@ class LauncherActivity : AppCompatActivity() {
                     OverlayService.EXTRA_STREAM,
                     intent.getStringExtra(OverlayService.EXTRA_STREAM),
                 )
-                forwardLayoutExtras(serviceIntent)
             }
             ContextCompat.startForegroundService(this, serviceIntent)
         }
         finish()
     }
 
-    private fun forwardLayoutExtras(serviceIntent: Intent) {
-        serviceIntent.putExtra(OverlayService.EXTRA_CORNER, intent.getStringExtra(OverlayService.EXTRA_CORNER))
-        serviceIntent.putExtra(OverlayService.EXTRA_SIZE, intent.getStringExtra(OverlayService.EXTRA_SIZE))
-        if (intent.hasExtra(OverlayService.EXTRA_DOT)) {
-            serviceIntent.putExtra(
-                OverlayService.EXTRA_DOT,
-                intent.getBooleanExtra(OverlayService.EXTRA_DOT, false),
-            )
+    /** Debug only. Writes the launch extras into the settings. Returns true if any of them is present. */
+    private suspend fun writeDebugExtras(repository: SettingsRepository): Boolean {
+        val keys = listOf(EXTRA_CORNER, EXTRA_SIZE, EXTRA_DOT, EXTRA_SHOW_NAME, EXTRA_SHOW_STATUS, EXTRA_SHOW_METER)
+        if (keys.none(intent::hasExtra)) return false
+        if (intent.hasExtra(EXTRA_CORNER) && intent.getStringExtra(EXTRA_CORNER) == null) {
+            Log.w(PlayerConstants.LOG_TAG, "corner extra is not a string, no change")
         }
+        if (intent.hasExtra(EXTRA_SIZE) && intent.getStringExtra(EXTRA_SIZE) == null) {
+            Log.w(PlayerConstants.LOG_TAG, "size extra is not a string, no change")
+        }
+        val corner = intent.getStringExtra(EXTRA_CORNER)?.let {
+            when (it) {
+                "TL" -> Corner.TOP_LEFT
+                "TR" -> Corner.TOP_RIGHT
+                "BL" -> Corner.BOTTOM_LEFT
+                "BR" -> Corner.BOTTOM_RIGHT
+                else -> null.also { Log.w(PlayerConstants.LOG_TAG, "unknown corner extra, no change") }
+            }
+        }
+        val size = intent.getStringExtra(EXTRA_SIZE)?.let {
+            WindowSize.entries.firstOrNull { size -> size.name == it }
+                ?: null.also { Log.w(PlayerConstants.LOG_TAG, "unknown size extra, no change") }
+        }
+        val dot = boolExtra(EXTRA_DOT)
+        val name = boolExtra(EXTRA_SHOW_NAME)
+        val status = boolExtra(EXTRA_SHOW_STATUS)
+        val meter = boolExtra(EXTRA_SHOW_METER)
+        try {
+            repository.update {
+                it.copy(
+                    corner = corner ?: it.corner,
+                    size = size ?: it.size,
+                    hideMode = dot?.let { d -> if (d) HideMode.DOT else HideMode.NEVER } ?: it.hideMode,
+                    showCameraName = name ?: it.showCameraName,
+                    showConnectionStatus = status ?: it.showConnectionStatus,
+                    showSoundMeter = meter ?: it.showSoundMeter,
+                )
+            }
+        } catch (e: IOException) {
+            Log.w(PlayerConstants.LOG_TAG, "debug extras not written: io error")
+        }
+        return true
+    }
+
+    private fun boolExtra(key: String): Boolean? {
+        if (!intent.hasExtra(key)) return null
+        if (intent.getBooleanExtra(key, false) != intent.getBooleanExtra(key, true)) {
+            Log.w(PlayerConstants.LOG_TAG, "extra $key is not a boolean, no change")
+            return null
+        }
+        return intent.getBooleanExtra(key, false)
     }
 
     private fun openOverlaySettings() {
@@ -179,5 +223,11 @@ class LauncherActivity : AppCompatActivity() {
     private companion object {
         const val STATE_TOGGLED = "toggled"
         const val STATE_FAILURES = "settings_failures"
+        const val EXTRA_CORNER = "corner"
+        const val EXTRA_SIZE = "size"
+        const val EXTRA_DOT = "dot"
+        const val EXTRA_SHOW_NAME = "show_name"
+        const val EXTRA_SHOW_STATUS = "show_status"
+        const val EXTRA_SHOW_METER = "show_meter"
     }
 }
