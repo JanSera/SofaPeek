@@ -70,4 +70,43 @@ class AlertControllerTest {
         assertTrue(c.tick(10_500))
         assertState(false, false, false)
     }
+
+    @Test
+    fun clearDuringAnAlertTurnsEverythingOff() {
+        c.trigger(TriggerSource.SOUND, 1000)
+        assertTrue(c.clear())
+        assertState(false, false, false)
+        assertTrue(c.lastSource == null)
+    }
+
+    @Test
+    fun clearWithNothingActiveChangesNothing() {
+        assertFalse(c.clear())
+        c.trigger(TriggerSource.SOUND, 0)
+        c.tick(11_000)
+        assertFalse(c.clear())
+    }
+
+    @Test
+    fun tickAfterClearStaysOff() {
+        c.trigger(TriggerSource.SOUND, 1000)
+        c.clear()
+        assertFalse(c.tick(1001))
+        assertFalse(c.tick(5000))
+        assertState(false, false, false)
+    }
+
+    @Test
+    fun triggerAfterClearStartsFreshHolds() {
+        c.trigger(TriggerSource.SOUND, 1000)
+        c.clear()
+        c.trigger(TriggerSource.MOTION, 2000)
+        assertState(true, true, true)
+        assertTrue(c.lastSource == TriggerSource.MOTION)
+        assertFalse(c.tick(4999))
+        assertTrue(c.tick(5000))
+        assertState(false, true, true)
+        assertTrue(c.tick(12_000))
+        assertState(false, false, false)
+    }
 }

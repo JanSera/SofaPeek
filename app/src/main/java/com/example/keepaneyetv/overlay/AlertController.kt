@@ -26,6 +26,17 @@ class AlertController {
         update(nowMs)
     }
 
+    /** Ends all holds at once. Returns true when any output changed. A later trigger works as usual. */
+    fun clear(): Boolean {
+        val changed = pulsing || audioOn || expanded
+        hasTrigger = false
+        lastSource = null
+        pulsing = false
+        audioOn = false
+        expanded = false
+        return changed
+    }
+
     /** Returns true when any output changed. */
     fun tick(nowMs: Long): Boolean = update(nowMs)
 

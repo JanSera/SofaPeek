@@ -335,8 +335,14 @@ class OverlayService : Service() {
                 when (state) {
                     ConnectionState.Connecting -> Log.i(TAG, "state=Connecting")
                     ConnectionState.Playing -> Log.i(TAG, "state=Playing")
-                    is ConnectionState.Offline ->
+                    is ConnectionState.Offline -> {
                         Log.i(TAG, "state=Offline error=${state.error} attempt=${state.attempt}")
+                        // The alert ends when the camera goes offline; applyAlert applies the outputs.
+                        if (alert.clear()) {
+                            Log.i(TAG, "alert cleared reason=offline")
+                            applyAlert(overlay)
+                        }
+                    }
                 }
             }
         }
