@@ -77,6 +77,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
             setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_caption_text_size))
             setTextColor(ContextCompat.getColor(context, R.color.kae_text_muted))
             includeFontPadding = false
+            gravity = Gravity.END
         }
     } else {
         null
@@ -201,7 +202,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         video.addView(offlineView, FrameLayout.LayoutParams(match, match))
         video.addView(badge, badgeParams())
         video.addView(eventBadge, eventBadgeParams())
-        debugText?.let { video.addView(it, debugParams()) }
+        debugText?.let { video.addView(it, debugParams(it)) }
         val iconSize = context.resources.getDimensionPixelSize(R.dimen.kae_icon_size_small)
         val gap = context.resources.getDimensionPixelSize(R.dimen.kae_footer_gap)
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -236,12 +237,16 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         }
 
     // Bottom-right of the video: the clock is top-left, the status pill bottom-left, the event badge top-right.
-    private fun debugParams() =
-        FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+    // Fixed size from the widest text, so a text change never relayouts the window.
+    private fun debugParams(view: TextView): FrameLayout.LayoutParams {
+        val width = Math.ceil(view.paint.measureText(ui.getString(R.string.overlay_debug_level, -96, -36)).toDouble()).toInt()
+        val height = view.paint.getFontMetricsInt(null)
+        return FrameLayout.LayoutParams(width, height).apply {
             gravity = Gravity.BOTTOM or Gravity.RIGHT
             val inset = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_pill_inset)
             setMargins(inset, inset, inset, inset)
         }
+    }
 
     // Takes the free width of the footer and is right-aligned in it (UI_SPEC 4.1).
     private fun captionParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)

@@ -109,7 +109,7 @@ class OverlayService : Service() {
             }
             alert.tick(now)
             applyAlert(overlay)
-            handler.postDelayed(this, DETECTION_TICK_MS)
+            if (window != null && !stopping) handler.postDelayed(this, DETECTION_TICK_MS)
         }
     }
 
