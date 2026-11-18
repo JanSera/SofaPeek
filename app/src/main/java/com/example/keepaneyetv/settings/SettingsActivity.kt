@@ -1,5 +1,6 @@
 package com.example.keepaneyetv.settings
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -12,8 +13,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import com.example.keepaneyetv.BuildConfig
 import com.example.keepaneyetv.app.App
+import com.example.keepaneyetv.overlay.OverlayService
 import com.example.keepaneyetv.settings.ui.CameraFormScreen
 import com.example.keepaneyetv.settings.ui.OptionSheet
 import com.example.keepaneyetv.settings.ui.SettingKey
@@ -27,6 +30,8 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val repository = (application as App).container.settingsRepository
         val cipher = (application as App).container.passwordCipher
+        // Onboarding step 2: the form opens directly; Save starts the overlay, Back or Cancel just finishes.
+        val onboarding = intent.getBooleanExtra(EXTRA_ONBOARDING, false)
         setContent {
             KeepAnEyeTVTheme {
                 val settings by repository.flow.collectAsState(initial = null)
@@ -35,10 +40,13 @@ class SettingsActivity : ComponentActivity() {
                 var picker by rememberSaveable { mutableStateOf<SettingKey?>(null) }
                 // The row that has or last had focus. It gets focus again when the sheet closes.
                 var focusKey by rememberSaveable { mutableStateOf(SettingKey.CAMERA) }
-                var cameraForm by rememberSaveable { mutableStateOf(false) }
+                var cameraForm by rememberSaveable { mutableStateOf(onboarding) }
                 val open = picker
                 BackHandler(enabled = open != null) { picker = null }
-                BackHandler(enabled = cameraForm) { cameraForm = false }
+                fun closeForm() {
+                    if (onboarding) finish() else cameraForm = false
+                }
+                BackHandler(enabled = cameraForm) { closeForm() }
 
                 val current = settings
                 if (current != null && cameraForm) {
@@ -58,11 +66,20 @@ class SettingsActivity : ComponentActivity() {
                         onSave = { config ->
                             scope.launch {
                                 repository.update { it.copy(cameras = listOf(config)) }
-                                focusKey = SettingKey.CAMERA
-                                cameraForm = false
+                                if (onboarding) {
+                                    ContextCompat.startForegroundService(
+                                        this@SettingsActivity,
+                                        Intent(this@SettingsActivity, OverlayService::class.java),
+                                    )
+                                    finish()
+                                } else {
+                                    focusKey = SettingKey.CAMERA
+                                    cameraForm = false
+                                }
                             }
                         },
-                        onCancel = { cameraForm = false },
+                        onCancel = { closeForm() },
+                        showStepLabel = onboarding,
                     )
                 } else if (current != null) {
                     SettingsScreen(
@@ -91,5 +108,9 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_ONBOARDING = "onboarding"
     }
 }

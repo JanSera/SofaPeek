@@ -143,6 +143,7 @@ fun CameraFormScreen(
     encrypt: (String) -> String,
     onSave: (CameraConfig) -> Unit,
     onCancel: () -> Unit,
+    showStepLabel: Boolean = false,
 ) {
     var state by remember { mutableStateOf(initial) }
     var result by remember { mutableStateOf(TestResult.Idle) }
@@ -301,6 +302,13 @@ fun CameraFormScreen(
                 verticalArrangement = Arrangement.spacedBy(13.5.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    // Onboarding only (UI_SPEC 4.7, D1): 14 px accent 600, as on board 6.
+                    if (showStepLabel) {
+                        Text(
+                            stringResource(R.string.camera_form_step_label),
+                            color = KaeAccent, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             stringResource(R.string.camera_form_title),

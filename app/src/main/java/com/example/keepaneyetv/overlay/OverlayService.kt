@@ -17,17 +17,21 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.example.keepaneyetv.BuildConfig
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.app.App
+import com.example.keepaneyetv.camera.CameraUrls
+import com.example.keepaneyetv.camera.RtspUrl
+import com.example.keepaneyetv.camera.RtspUrlResult
 import com.example.keepaneyetv.player.CameraPlayer
 import com.example.keepaneyetv.player.ConnectionState
 import com.example.keepaneyetv.player.PlayerConstants
+import com.example.keepaneyetv.settings.StreamQuality
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class OverlayService : Service() {
@@ -36,6 +40,7 @@ class OverlayService : Service() {
     private var window: OverlayWindow? = null
     private var stopping = false
     private var stateJob: Job? = null
+    private var loadJob: Job? = null
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -91,28 +96,46 @@ class OverlayService : Service() {
             buildNotification(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
-        if (player == null) {
+        if (player == null && loadJob == null) {
             val forceTcp = intent?.getBooleanExtra(EXTRA_FORCE_TCP, PlayerConstants.FORCE_RTP_TCP)
                 ?: PlayerConstants.FORCE_RTP_TCP
-            val stream = if (intent?.getStringExtra(EXTRA_STREAM) == "main") "main" else "sub"
-            val url = if (stream == "main") {
-                BuildConfig.DEV_CAMERA_URL_MAIN
-            } else {
-                BuildConfig.DEV_CAMERA_URL_SUB
+            // Debug extra from the launcher: overrides the saved stream quality.
+            val override = when (intent?.getStringExtra(EXTRA_STREAM)) {
+                "main" -> StreamQuality.HIGH
+                "sub" -> StreamQuality.LOW
+                else -> null
             }
-            if (url.isBlank()) {
-                Log.w(TAG, "no dev camera URL configured (stream=$stream)")
-                stopSelf()
-                return START_NOT_STICKY
+            val container = (application as App).container
+            loadJob = scope.launch {
+                val settings = container.settingsRepository.flow.first()
+                loadJob = null
+                val camera = settings.cameras.firstOrNull()
+                if (camera == null) {
+                    stopOnce("no camera saved")
+                    return@launch
+                }
+                val quality = override ?: settings.streamQuality
+                when (val urls = CameraUrls.build(camera, quality, container.passwordCipher::decrypt)) {
+                    CameraUrls.PasswordUnreadable -> stopOnce("saved password unreadable")
+                    CameraUrls.InvalidUrl -> stopOnce("saved camera URL invalid")
+                    is CameraUrls.Urls -> startPlayback(
+                        urls,
+                        forceTcp,
+                        camera.name.ifBlank { getString(R.string.overlay_camera_name_default) },
+                    )
+                }
             }
-            startPlayback(url, forceTcp, stream)
         }
         return START_NOT_STICKY
     }
 
-    private fun startPlayback(url: String, forceTcp: Boolean, stream: String) {
-        Log.i(TAG, "start transport=${if (forceTcp) "TCP" else "UDP"} stream=$stream")
-        val overlay = OverlayWindow(this)
+    private fun startPlayback(urls: CameraUrls.Urls, forceTcp: Boolean, cameraName: String) {
+        Log.i(
+            TAG,
+            "start transport=${if (forceTcp) "TCP" else "UDP"} stream=${urls.primaryLabel} " +
+                "url=${forLog(urls.primary)} fallback=${urls.fallback?.let(::forLog)}",
+        )
+        val overlay = OverlayWindow(this, cameraName)
         try {
             overlay.show()
         } catch (e: WindowManager.BadTokenException) {
@@ -127,8 +150,15 @@ class OverlayService : Service() {
             return
         }
         window = overlay
-        val fallback = if (stream == "main") BuildConfig.DEV_CAMERA_URL_SUB.ifBlank { null } else null
-        val cam = CameraPlayer(this, overlay.textureView, url, forceTcp, fallback)
+        val cam = CameraPlayer(
+            this,
+            overlay.textureView,
+            urls.primary,
+            forceTcp,
+            urls.fallback,
+            urls.primaryLabel,
+            urls.fallbackLabel.orEmpty(),
+        )
         stateJob = scope.launch {
             cam.state.collect { state ->
                 overlay.render(state)
@@ -144,6 +174,9 @@ class OverlayService : Service() {
         player = cam
     }
 
+    private fun forLog(url: String): String =
+        (RtspUrl.parse(url) as? RtspUrlResult.Ok)?.url?.withoutUserInfo() ?: "invalid"
+
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, App.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
@@ -152,6 +185,8 @@ class OverlayService : Service() {
             .build()
 
     private fun releaseAll() {
+        loadJob?.cancel()
+        loadJob = null
         stateJob?.cancel()
         stateJob = null
         player?.release()

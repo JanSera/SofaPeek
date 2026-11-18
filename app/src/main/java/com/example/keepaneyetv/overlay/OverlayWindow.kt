@@ -18,7 +18,7 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.player.ConnectionState
 
-class OverlayWindow(private val context: Context) {
+class OverlayWindow(private val context: Context, cameraName: String) {
     val textureView = TextureView(context)
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private var added = false
@@ -27,7 +27,7 @@ class OverlayWindow(private val context: Context) {
         setBackgroundColor(ContextCompat.getColor(context, R.color.kae_video_placeholder))
     }
     private val offlineView = OfflineView(context).apply { visibility = View.GONE }
-    private val badge = StatusBadgeView(context)
+    private val badge = StatusBadgeView(context, cameraName)
     private val footer = TextView(context).apply {
         text = context.getString(R.string.overlay_offline_footer)
         typeface = ResourcesCompat.getFont(context, R.font.inter)

@@ -13,7 +13,7 @@ import com.example.keepaneyetv.R
 import com.example.keepaneyetv.player.ConnectionState
 
 /** Status pill: dot + camera name + state text (UI_SPEC 4.1, 4.4). */
-class StatusBadgeView(context: Context) : LinearLayout(context) {
+class StatusBadgeView(context: Context, cameraName: String) : LinearLayout(context) {
     private val pillShape = GradientDrawable()
     private val dot = View(context)
     private val dotShape = GradientDrawable().apply { shape = GradientDrawable.OVAL }
@@ -33,7 +33,7 @@ class StatusBadgeView(context: Context) : LinearLayout(context) {
         addView(dot, LayoutParams(dotSize, dotSize))
         val gap = resources.getDimensionPixelSize(R.dimen.kae_pill_gap)
         name.apply {
-            text = context.getString(R.string.overlay_camera_name_default)
+            text = cameraName
             typeface = ResourcesCompat.getFont(context, R.font.inter_semibold)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_name_text_size))
             setTextColor(ContextCompat.getColor(context, R.color.kae_text))

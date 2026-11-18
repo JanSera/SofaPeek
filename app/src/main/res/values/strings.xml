@@ -182,4 +182,6 @@
     <string name="camera_find_paths_none">No common stream path answered. Look up the path in the camera’s manual.</string>
     <string name="camera_find_paths_refused">Can\'t sign in to the camera. Check the user name and password.</string>
     <string name="camera_find_codec_unknown">unknown codec</string>
+    <!-- M3-T6 -->
+    <string name="camera_form_step_label">Step 2 of 2</string>
 </resources>
