@@ -1,6 +1,8 @@
 package com.example.keepaneyetv.player
 
+import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.rtsp.RtspMediaSource.RtspPlaybackException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -39,6 +41,7 @@ object PlayerErrorMapper {
         return fromCode(errorCode)
     }
 
+    @OptIn(UnstableApi::class) // RtspPlaybackException is @UnstableApi.
     private fun fromThrowable(t: Throwable): CameraError? = when {
         t is RtspPlaybackException -> rtspStatus(t.message)
         t is ConnectException || t is UnknownHostException || t is NoRouteToHostException ||
