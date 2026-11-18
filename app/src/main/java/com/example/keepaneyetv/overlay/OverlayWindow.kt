@@ -48,7 +48,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         setBackgroundColor(ContextCompat.getColor(context, R.color.kae_video_placeholder))
     }
     // The views with text are rebuilt by updateTexts() when the language or the camera name changes.
-    private var offlineView = OfflineView(context).apply { visibility = View.GONE }
+    private var offlineView = OfflineView(context, cameraName).apply { visibility = View.GONE }
     private var badge = StatusBadgeView(context, cameraName)
     private val speaker = ImageView(context).apply {
         setImageResource(R.drawable.ic_speaker)
@@ -181,7 +181,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
 
     private fun badgeParams() =
         FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.BOTTOM or Gravity.START
             val inset = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_pill_inset)
             setMargins(inset, inset, inset, inset)
         }
@@ -211,7 +211,10 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         video.removeView(badge)
         footer.removeView(caption)
         val match = ViewGroup.LayoutParams.MATCH_PARENT
-        offlineView = OfflineView(ui).apply { visibility = View.GONE }
+        offlineView = OfflineView(ui, cameraName).apply {
+            visibility = View.GONE
+            showIcon(size != OverlaySize.S)
+        }
         badge = StatusBadgeView(ui, cameraName)
         badge.showParts(showName, showStatus)
         caption = captionView(ui)
@@ -265,6 +268,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
     fun applyLayout(corner: OverlayCorner, size: OverlaySize) {
         this.corner = corner
         this.size = size
+        offlineView.showIcon(size != OverlaySize.S)
         if (!collapsed) applyVideoSize()
         applyGravity()
         placeHint()

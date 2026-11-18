@@ -19,6 +19,8 @@ class StatusBadgeView(context: Context, cameraName: String) : LinearLayout(conte
     private val dotShape = GradientDrawable().apply { shape = GradientDrawable.OVAL }
     private val name = TextView(context)
     private val stateText = TextView(context)
+    private var partsOn = true
+    private var offline = false
 
     init {
         orientation = HORIZONTAL
@@ -64,10 +66,18 @@ class StatusBadgeView(context: Context, cameraName: String) : LinearLayout(conte
         (name.layoutParams as LayoutParams).leftMargin =
             if (showStatus) resources.getDimensionPixelSize(R.dimen.kae_pill_gap) else 0
         name.requestLayout()
-        visibility = if (showName || showStatus) View.VISIBLE else View.GONE
+        partsOn = showName || showStatus
+        updateVisibility()
+    }
+
+    // The only place that sets the pill visibility: hidden while Offline and when both toggles are off.
+    private fun updateVisibility() {
+        visibility = if (partsOn && !offline) View.VISIBLE else View.GONE
     }
 
     fun render(state: ConnectionState) {
+        offline = state is ConnectionState.Offline
+        updateVisibility()
         val (color, label) = when (state) {
             ConnectionState.Connecting -> R.color.kae_text_muted to R.string.overlay_state_connecting
             ConnectionState.Playing -> R.color.kae_live to R.string.overlay_state_live
