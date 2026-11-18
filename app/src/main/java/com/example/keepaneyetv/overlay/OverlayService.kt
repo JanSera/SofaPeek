@@ -19,6 +19,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.app.App
+import com.example.keepaneyetv.app.LocaleHelper
 import com.example.keepaneyetv.camera.CameraUrls
 import com.example.keepaneyetv.camera.RtspUrl
 import com.example.keepaneyetv.camera.RtspUrlResult
@@ -118,24 +119,22 @@ class OverlayService : Service() {
                 when (val urls = CameraUrls.build(camera, quality, container.passwordCipher::decrypt)) {
                     CameraUrls.PasswordUnreadable -> stopOnce("saved password unreadable")
                     CameraUrls.InvalidUrl -> stopOnce("saved camera URL invalid")
-                    is CameraUrls.Urls -> startPlayback(
-                        urls,
-                        forceTcp,
-                        camera.name.ifBlank { getString(R.string.overlay_camera_name_default) },
-                    )
+                    is CameraUrls.Urls -> startPlayback(urls, forceTcp, camera.name)
                 }
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun startPlayback(urls: CameraUrls.Urls, forceTcp: Boolean, cameraName: String) {
+    private fun startPlayback(urls: CameraUrls.Urls, forceTcp: Boolean, savedName: String) {
         Log.i(
             TAG,
             "start transport=${if (forceTcp) "TCP" else "UDP"} stream=${urls.primaryLabel} " +
                 "url=${forLog(urls.primary)} fallback=${urls.fallback?.let(::forLog)}",
         )
-        val overlay = OverlayWindow(this, cameraName)
+        // The overlay text follows the app language on every API level (plan M3 pitfall "Locale in the Service").
+        val ui = LocaleHelper.wrap(this)
+        val overlay = OverlayWindow(ui, savedName.ifBlank { ui.getString(R.string.overlay_camera_name_default) })
         try {
             overlay.show()
         } catch (e: WindowManager.BadTokenException) {
@@ -180,7 +179,7 @@ class OverlayService : Service() {
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, App.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(getString(R.string.notification_title))
+            .setContentTitle(LocaleHelper.wrap(this).getString(R.string.notification_title))
             .setOngoing(true)
             .build()
 

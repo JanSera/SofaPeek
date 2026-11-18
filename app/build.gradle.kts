@@ -56,6 +56,10 @@ android {
         compose = true
         buildConfig = true
     }
+    androidResources {
+        // Writes the LocaleConfig (en-US from res/resources.properties, cs from values-cs) and the manifest entry.
+        generateLocaleConfig = true
+    }
 }
 
 dependencies {

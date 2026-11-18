@@ -4,8 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -34,7 +34,7 @@ import com.example.keepaneyetv.ui.theme.KeepAnEyeTVTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-class LauncherActivity : ComponentActivity() {
+class LauncherActivity : AppCompatActivity() {
     private var granted by mutableStateOf(false)
     private var settingsFailures by mutableIntStateOf(0)
     private var toggled = false

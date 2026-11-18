@@ -2,9 +2,10 @@ package com.example.keepaneyetv.settings
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
@@ -13,9 +14,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.core.content.ContextCompat
 import com.example.keepaneyetv.BuildConfig
 import com.example.keepaneyetv.app.App
+import com.example.keepaneyetv.app.LocaleHelper
 import com.example.keepaneyetv.overlay.OverlayService
 import com.example.keepaneyetv.settings.ui.CameraFormScreen
 import com.example.keepaneyetv.settings.ui.OptionSheet
@@ -23,9 +27,11 @@ import com.example.keepaneyetv.settings.ui.SettingKey
 import com.example.keepaneyetv.settings.ui.SettingsScreen
 import com.example.keepaneyetv.settings.ui.pickerSpec
 import com.example.keepaneyetv.ui.theme.KeepAnEyeTVTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-class SettingsActivity : ComponentActivity() {
+class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val repository = (application as App).container.settingsRepository
@@ -100,7 +106,22 @@ class SettingsActivity : ComponentActivity() {
                             options = spec.options,
                             selectedIndex = spec.selectedIndex,
                             onSelect = { index ->
-                                scope.launch { repository.update { spec.apply(it, index) } }
+                                scope.launch {
+                                    repository.update { spec.apply(it, index) }
+                                    if (open == SettingKey.LANGUAGE) {
+                                        // The change recreates the activity, which restores focusKey and the scroll.
+                                        // When the sheet closes, focus briefly lands on another row and the list
+                                        // scrolls; wait until the screen has moved focus back to Language.
+                                        repeat(2) { withFrameNanos { } }
+                                        withTimeoutOrNull(1_000) {
+                                            snapshotFlow { focusKey == SettingKey.LANGUAGE && !listState.isScrollInProgress }
+                                                .first { it }
+                                        }
+                                        AppCompatDelegate.setApplicationLocales(
+                                            LocaleHelper.locales(spec.apply(current, index).language)
+                                        )
+                                    }
+                                }
                                 picker = null
                             },
                         )
