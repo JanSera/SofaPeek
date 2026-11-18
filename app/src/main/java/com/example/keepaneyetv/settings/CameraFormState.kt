@@ -63,10 +63,14 @@ data class CameraFormState(
 
     /**
      * Moves user info out of a URL field: user and password go into their fields, the URL keeps
-     * no user info. Does nothing when the text is not a valid RTSP URL or has no user.
+     * no user info. Does nothing when the text has no user. When the text is not a valid RTSP URL
+     * (for example a `?` in the password), it splits on the last `@` if the rest after that `@` is
+     * a valid RTSP URL and the user info has a user and no `/` (else the `@` may be in the path).
+     * Text that stays unsplit is shown with [maskUserInfo].
      */
     fun splitUserInfo(field: FormField): CameraFormState {
-        val url = (RtspUrl.parse(value(field)) as? RtspUrlResult.Ok)?.url ?: return this
+        val text = value(field)
+        val url = (RtspUrl.parse(text) as? RtspUrlResult.Ok)?.url ?: splitInvalid(text) ?: return this
         val u = url.user ?: return this
         return update(field, url.withoutUserInfo()).copy(user = u, password = url.password ?: password)
     }
@@ -238,6 +242,35 @@ data class CameraFormState(
                 user = m.user ?: "",
                 password = m.password ?: "",
             )
+        }
+
+        /**
+         * URL field text for the box when it is not being edited: user info is shown as `•••`
+         * (`rtsp://•••@host/x`), so a password that could not be split never stays visible.
+         * For a valid URL the user info ends where [RtspUrl.parse] ends it; otherwise at the last `@`.
+         */
+        fun maskUserInfo(text: String): String {
+            val start = text.indexOf("://").let { if (it < 0) 0 else it + 3 }
+            val rest = text.substring(start)
+            val at = if (RtspUrl.parse(text) is RtspUrlResult.Ok) {
+                rest.substring(0, rest.indexOf('?').let { if (it < 0) rest.length else it }).lastIndexOf('@')
+            } else {
+                rest.lastIndexOf('@')
+            }
+            return if (at < 0) text else text.substring(0, start) + "•••" + rest.substring(at)
+        }
+
+        /** An invalid URL text split on its last `@`; null when there is no user or the split is ambiguous. */
+        private fun splitInvalid(text: String): RtspUrl? {
+            val t = text.trim()
+            val start = t.indexOf("://").takeIf { it >= 0 }?.plus(3) ?: return null
+            val at = t.lastIndexOf('@').takeIf { it >= start } ?: return null
+            val info = t.substring(start, at)
+            if ('/' in info || info.substringBefore(':').isEmpty()) return null
+            val rest = (RtspUrl.parse(t.substring(0, start) + t.substring(at + 1)) as? RtspUrlResult.Ok)?.url ?: return null
+            // The parser percent-decodes user and password; `?` is escaped so it does not end the user info.
+            val decoded = (RtspUrl.parse("rtsp://${info.replace("?", "%3F")}@h") as? RtspUrlResult.Ok)?.url ?: return null
+            return rest.copy(user = decoded.user, password = decoded.password)
         }
 
         private fun ok(r: RtspUrlResult): RtspUrl = (r as RtspUrlResult.Ok).url

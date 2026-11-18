@@ -15,9 +15,19 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class PasswordCipher {
 
+    /**
+     * Throws when the KeyStore fails. An unusable key entry (any exception from loading the key or
+     * from `init`, for example a key with another spec under [ALIAS]) is deleted and replaced once;
+     * passwords encrypted with the old key can then no longer be decrypted.
+     */
     fun encrypt(plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        try {
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        } catch (e: Exception) {
+            keyStore().deleteEntry(ALIAS)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        }
         val iv = cipher.iv
         val out = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         return Base64.getEncoder().encodeToString(iv + out)

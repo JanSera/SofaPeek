@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
@@ -31,8 +32,11 @@ import com.example.keepaneyetv.overlay.OverlayService
 import com.example.keepaneyetv.player.PlayerConstants
 import com.example.keepaneyetv.settings.SettingsActivity
 import com.example.keepaneyetv.ui.theme.KeepAnEyeTVTheme
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LauncherActivity : AppCompatActivity() {
     private var granted by mutableStateOf(false)
@@ -49,8 +53,17 @@ class LauncherActivity : AppCompatActivity() {
         settingsFailures = savedInstanceState?.getInt(STATE_FAILURES) ?: 0
         val container = (application as App).container
         lifecycleScope.launch {
-            camera = container.settingsRepository.flow.first().cameras.firstOrNull()
-            passwordOk = camera?.encryptedPassword?.let { container.passwordCipher.decrypt(it) != null } ?: true
+            camera = try {
+                container.settingsRepository.flow.first().cameras.firstOrNull()
+            } catch (e: IOException) {
+                // Never log the message. Route as without a camera: the form opens and can save again.
+                Log.w(PlayerConstants.LOG_TAG, "settings read failed: io error")
+                null
+            }
+            // KeyStore calls stay off the main thread.
+            passwordOk = withContext(Dispatchers.Default) {
+                camera?.encryptedPassword?.let { container.passwordCipher.decrypt(it) != null } ?: true
+            }
             loaded = true
             checkPermission()
         }

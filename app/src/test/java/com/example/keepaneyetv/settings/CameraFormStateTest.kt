@@ -79,6 +79,47 @@ class CameraFormStateTest {
     }
 
     @Test
+    fun invalidUrlWithQuestionMarkInPasswordIsSplitOnLastAt() {
+        val s = url("rtsp://admin:pa?ss@host/live").splitUserInfo(FormField.MAIN_URL)
+        assertEquals("rtsp://host:554/live", s.mainUrl)
+        assertEquals("admin", s.user)
+        assertEquals("pa?ss", s.password)
+        assertFalse(CameraFormState.maskUserInfo(s.mainUrl).contains("•"))
+        // Not split: shown masked.
+        assertEquals("rtsp://•••@host/live", CameraFormState.maskUserInfo("rtsp://admin:pa?ss@host/live"))
+    }
+
+    @Test
+    fun emptyUserIsNotSplitAndShownMasked() {
+        val s = url("rtsp://:secret@host/x").splitUserInfo(FormField.MAIN_URL)
+        assertEquals("rtsp://:secret@host/x", s.mainUrl)
+        assertEquals("", s.user)
+        assertEquals("", s.password)
+        assertEquals("rtsp://•••@host/x", CameraFormState.maskUserInfo(s.mainUrl))
+        // Invalid URL with an empty user: not split either.
+        val bad = url("rtsp://:se?cret@host:99999/x").splitUserInfo(FormField.MAIN_URL)
+        assertEquals("rtsp://:se?cret@host:99999/x", bad.mainUrl)
+        assertEquals("rtsp://•••@host:99999/x", CameraFormState.maskUserInfo(bad.mainUrl))
+    }
+
+    @Test
+    fun ambiguousInvalidUrlIsNotSplit() {
+        // The `@` may be in the path: no split, the text stays and is shown masked.
+        val s = url("rtsp://host:abc/x?u=a@b").splitUserInfo(FormField.MAIN_URL)
+        assertEquals("rtsp://host:abc/x?u=a@b", s.mainUrl)
+        assertEquals("", s.user)
+        assertEquals("rtsp://•••@b", CameraFormState.maskUserInfo(s.mainUrl))
+    }
+
+    @Test
+    fun maskLeavesUrlsWithoutUserInfo() {
+        assertEquals("rtsp://h:554/x", CameraFormState.maskUserInfo("rtsp://h:554/x"))
+        // A valid URL with `@` in the query has no user info.
+        assertEquals("rtsp://h/x?a@b", CameraFormState.maskUserInfo("rtsp://h/x?a@b"))
+        assertEquals("", CameraFormState.maskUserInfo(""))
+    }
+
+    @Test
     fun subUrlUsesHostAndPortWithSubPath() {
         val config = details(port = "8554").toCameraConfig(encrypt, "Camera")!!
         assertEquals("rtsp://192.168.1.20:8554/stream1", config.mainUrl)

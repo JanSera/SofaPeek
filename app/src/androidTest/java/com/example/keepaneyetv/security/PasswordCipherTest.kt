@@ -1,7 +1,10 @@
 package com.example.keepaneyetv.security
 
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.security.KeyStore
+import javax.crypto.KeyGenerator
 import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -55,5 +58,21 @@ class PasswordCipherTest {
             .deleteEntry(PasswordCipher.ALIAS)
         assertNull(cipher.decrypt(old))
         assertEquals("new", cipher.decrypt(cipher.encrypt("new")))
+    }
+
+    @Test
+    fun incompatibleKeyUnderAliasIsReplacedOnEncrypt() {
+        // Closest to a corrupt entry: the alias holds an AES key that GCM cannot use (CBC only).
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(PasswordCipher.ALIAS)
+        KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(
+                KeyGenParameterSpec.Builder(PasswordCipher.ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_CBC)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_PKCS7)
+                    .setKeySize(128)
+                    .build()
+            )
+        }.generateKey()
+        assertEquals("after", cipher.decrypt(cipher.encrypt("after")))
     }
 }

@@ -60,6 +60,13 @@ android {
         // Writes the LocaleConfig (en-US from res/resources.properties, cs from values-cs) and the manifest entry.
         generateLocaleConfig = true
     }
+    // Only the play flavor ships a bundle. No language splits: values-cs always ships, so the in-app
+    // language switch works without Play downloading the Czech split.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
 }
 
 dependencies {

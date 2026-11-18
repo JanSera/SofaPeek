@@ -8,14 +8,15 @@ import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.ProtocolException
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.SecureRandom
 
 sealed interface ProbeResult {
     /** 200 with an SDP. [codecs] are the encoding names of the video `a=rtpmap` lines, e.g. `H264`. */
     data class Found(val codecs: List<String>) : ProbeResult
-    /** 401 twice, or 401 then another 4xx except 404 (the camera refused the credentials). */
+    /** 401 twice, or 401 then another 4xx except 404 and 454 (the camera refused the credentials). */
     data object Unauthorized : ProbeResult
-    /** 404, and the other 4xx answers when no auth retry was made. */
+    /** 404 or 454 (also after the auth retry), and the other 4xx answers when no auth retry was made. */
     data object NotFound : ProbeResult
     /** Connect or read failure, timeout, or an answer that is not RTSP. */
     data object Unreachable : ProbeResult
@@ -30,8 +31,9 @@ interface RtspConnection : Closeable {
 
 /**
  * Sends one RTSP DESCRIBE to see whether a stream path exists (M3-T5b). Plain Kotlin.
- * On 401 it retries once on the same connection with Digest (preferred) or Basic. A 401 or any
- * other 4xx except 404 after that retry is `Unauthorized`.
+ * On 401 it retries once on the same connection with Digest (preferred) or Basic; when the camera
+ * closed that connection, it reconnects once for the retry. A 401 or any other 4xx except 404 and
+ * 454 after that retry is `Unauthorized`. Some cameras answer 454 for an unknown path.
  * The request URI never has user info. [log] gets only host:port, the path and the status code;
  * never the request, the Authorization header or the password.
  */
@@ -54,13 +56,21 @@ class RtspProbe(
                         log("probe $where status=401 no usable auth")
                         return ProbeResult.Unauthorized
                     }
-                    resp = exchange(conn, uri, 2, auth)
+                    resp = try {
+                        exchange(conn, uri, 2, auth)
+                    } catch (e: SocketTimeoutException) {
+                        throw e
+                    } catch (e: IOException) {
+                        // The camera closed the connection after the 401: send the authorized request on a new one.
+                        log("probe $where reconnect after 401")
+                        connect(host, port, timeoutMs).use { exchange(it, uri, 2, auth) }
+                    }
                 }
                 log("probe $where status=${resp.status}")
                 when (resp.status) {
                     200 -> ProbeResult.Found(videoCodecs(resp.body))
                     401 -> ProbeResult.Unauthorized
-                    404 -> ProbeResult.NotFound
+                    404, 454 -> ProbeResult.NotFound
                     // After the auth retry, a refusal (403, 406, ...) means the credentials were refused.
                     in 400..499 -> if (retried) ProbeResult.Unauthorized else ProbeResult.NotFound
                     else -> ProbeResult.Error(resp.status)

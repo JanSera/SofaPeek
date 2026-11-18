@@ -52,7 +52,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -173,9 +172,26 @@ fun CameraFormScreen(
         if (running) result = TestResult.Idle
     }
 
+    fun cancelFind() {
+        findJob?.cancel()
+        findJob = null
+        detect = null
+    }
+
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) stopTest() }
+        // Leaving the screen stops the test player, a running path Find and the LAN scan (closing
+        // the sheet cancels its scan).
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                stopTest()
+                if (detect is Detect.Searching) cancelFind()
+                if (sheetOpen) {
+                    sheetOpen = false
+                    refocus = findCameraButton
+                }
+            }
+        }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
@@ -190,11 +206,6 @@ fun CameraFormScreen(
         refocus = null
     }
 
-    fun cancelFind() {
-        findJob?.cancel()
-        findJob = null
-        detect = null
-    }
     // Back while paths are being tried cancels the search (the sheet has its own Back).
     BackHandler(enabled = detect is Detect.Searching) { cancelFind() }
 
@@ -263,9 +274,16 @@ fun CameraFormScreen(
         val error = state.errors[f]?.let { stringResource(errorText(it)) }
             ?: if (isPassword && state.reEnterPassword && state.password.isEmpty()) stringResource(R.string.camera_form_reenter_password) else null
         val hint = if (isPassword && state.hasKeptPassword && state.password.isEmpty()) stringResource(R.string.camera_form_password_kept) else null
+        val value = state.value(f)
         FormTextField(
             label = stringResource(label),
-            value = state.value(f),
+            value = value,
+            // A password is never shown, also not in a URL field whose user info could not be split.
+            shown = when (f) {
+                FormField.PASSWORD -> "•".repeat(value.length)
+                FormField.MAIN_URL, FormField.SUB_URL -> CameraFormState.maskUserInfo(value)
+                else -> value
+            },
             onValueChange = {
                 state = state.update(f, it)
                 saveFailed = false
@@ -487,13 +505,16 @@ private fun FieldRow(content: @Composable androidx.compose.foundation.layout.Row
  * The focusable box only shows the value; it starts no input session. DPAD_CENTER or Enter on the
  * box starts editing: focus moves into the BasicTextField and the keyboard opens. IME Done/Next ends
  * editing with focus on the box (Next then moves to the next box); [onEditEnd] runs. Back while the
- * keyboard is open only closes the keyboard (the IME takes the key); the next Back ends editing.
+ * keyboard is open only closes the keyboard (the IME takes the key); the next Back ends editing
+ * (a BackHandler in the field, so it never reaches the form's or the activity's handler).
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun FormTextField(
     label: String,
     value: String,
+    // What the box shows when not editing (masked password and user info).
+    shown: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier,
     fieldModifier: Modifier,
@@ -527,6 +548,12 @@ private fun FormTextField(
         editing = false
         onEditEnd()
     }
+
+    // Back with the keyboard closed: end editing, stay on this field. Added after the form's and the
+    // activity's handlers, so it wins while editing. Android 16 (targetSdk 36) no longer dispatches
+    // KEYCODE_BACK as a key event, so a key handler would not see it there. Below 16 Compose may take
+    // the key first as a focus exit to the box, which ends editing the same way.
+    BackHandler(enabled = editing) { stopEditing(refocus = true) }
 
     LaunchedEffect(editing) {
         if (editing) {
@@ -571,15 +598,6 @@ private fun FormTextField(
                             .onFocusChanged {
                                 if (inputFocused && !it.isFocused) stopEditing(refocus = false)
                                 inputFocused = it.isFocused
-                            }
-                            .onPreviewKeyEvent { e ->
-                                // Back with the keyboard closed: end editing, stay on this field.
-                                if (e.key == Key.Back && e.type == KeyEventType.KeyDown) {
-                                    stopEditing(refocus = true)
-                                    true
-                                } else {
-                                    false
-                                }
                             },
                         singleLine = true,
                         textStyle = textStyle,
@@ -596,7 +614,6 @@ private fun FormTextField(
                         ),
                     )
                 } else {
-                    val shown = if (isPassword) "•".repeat(value.length) else value
                     Text(
                         if (value.isEmpty() && placeholder != null) placeholder else shown,
                         style = textStyle,

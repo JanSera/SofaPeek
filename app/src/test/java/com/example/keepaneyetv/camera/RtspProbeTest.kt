@@ -116,6 +116,60 @@ class RtspProbeTest {
     }
 
     @Test
+    fun status454IsNotFoundAlsoAfterAuthRetry() {
+        assertEquals(ProbeResult.NotFound, probe(FakeConnection(response("454 Session Not Found"))).describe("h", 554, "/x", "u", "p"))
+        val challenge = listOf("WWW-Authenticate: Digest realm=\"cam\", nonce=\"n1\"")
+        val conn = FakeConnection(response("401 Unauthorized", challenge) + response("454 Session Not Found"))
+        assertEquals(ProbeResult.NotFound, probe(conn).describe("h", 554, "/x", "admin", "pw"))
+    }
+
+    @Test
+    fun reconnectsOnceWhenCameraClosesAfter401() {
+        val challenge = listOf("WWW-Authenticate: Digest realm=\"cam\", nonce=\"n1\"")
+        // The first connection ends after the 401 (EOF on the next read).
+        val first = FakeConnection(response("401 Unauthorized", challenge))
+        val second = FakeConnection(response("200 OK", body = sdp("H264")))
+        val conns = ArrayDeque(listOf(first, second))
+        var connects = 0
+        val p = RtspProbe(connect = { _, _, _ -> connects++; conns.removeFirst() }, log = { logs += it }, cnonce = { "c0ffee" })
+        assertEquals(ProbeResult.Found(listOf("H264")), p.describe("10.0.0.5", 554, "/stream1", "admin", "pw"))
+        assertEquals(2, connects)
+        val retry = second.sent.toString()
+        assertTrue(retry.startsWith("DESCRIBE rtsp://10.0.0.5:554/stream1 RTSP/1.0\r\n"))
+        assertTrue(retry.contains("CSeq: 2\r\n"))
+        assertTrue(retry.contains("response=\"67e6d04f3a2470dfdd81fa9e75e17493\""))
+        assertTrue(first.closed && second.closed)
+        assertTrue(logs.none { it.contains("pw") || it.contains("Authorization") || it.contains("@") })
+    }
+
+    @Test
+    fun secondCloseAfterReconnectIsUnreachable() {
+        val challenge = listOf("WWW-Authenticate: Digest realm=\"cam\", nonce=\"n1\"")
+        var connects = 0
+        // Both connections close: the first after the 401, the new one at once. No third connect.
+        val p = RtspProbe(connect = { _, _, _ -> FakeConnection(if (connects++ == 0) response("401 Unauthorized", challenge) else "") })
+        assertEquals(ProbeResult.Unreachable, p.describe("10.0.0.5", 554, "/stream1", "admin", "pw"))
+        assertEquals(2, connects)
+    }
+
+    @Test
+    fun readTimeoutAfter401DoesNotReconnect() {
+        val challenge = response("401 Unauthorized", listOf("WWW-Authenticate: Digest realm=\"cam\", nonce=\"n1\""))
+        var connects = 0
+        val conn = object : RtspConnection {
+            private val head = ByteArrayInputStream(challenge.toByteArray())
+            override val input: InputStream = object : InputStream() {
+                override fun read(): Int = head.read().takeIf { it >= 0 } ?: throw SocketTimeoutException()
+            }
+            override val output: OutputStream = ByteArrayOutputStream()
+            override fun close() {}
+        }
+        val p = RtspProbe(connect = { _, _, _ -> connects++; conn })
+        assertEquals(ProbeResult.Unreachable, p.describe("10.0.0.5", 554, "/stream1", "admin", "pw"))
+        assertEquals(1, connects)
+    }
+
+    @Test
     fun readTimeoutIsUnreachable() {
         val conn = object : RtspConnection {
             override val input: InputStream = object : InputStream() {

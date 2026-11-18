@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.app.App
 import com.example.keepaneyetv.app.LocaleHelper
+import com.example.keepaneyetv.camera.CameraConfig
 import com.example.keepaneyetv.camera.CameraUrls
 import com.example.keepaneyetv.camera.RtspUrl
 import com.example.keepaneyetv.camera.RtspUrlResult
@@ -47,6 +48,8 @@ class OverlayService : Service() {
     private var qualityOverride: StreamQuality? = null
     // What the overlay shows now; compared with each new settings value.
     private var urls: CameraUrls.Urls? = null
+    // The first camera without its name: a change of it or of the quality rebuilds the URLs.
+    private var streamCamera: CameraConfig? = null
     private var quality: StreamQuality? = null
     private var cameraName: String? = null
     private var language: AppLanguage? = null
@@ -125,12 +128,20 @@ class OverlayService : Service() {
     private fun applySettings(settings: AppSettings) {
         val camera = settings.cameras.firstOrNull() ?: return stopOnce("no camera saved")
         val newQuality = qualityOverride ?: settings.streamQuality
-        val decrypt = (application as App).container.passwordCipher::decrypt
-        val newUrls = when (val result = CameraUrls.build(camera, newQuality, decrypt)) {
-            CameraUrls.PasswordUnreadable -> return stopOnce("saved password unreadable")
-            CameraUrls.InvalidUrl -> return stopOnce("saved camera URL invalid")
-            is CameraUrls.Urls -> result
+        val newStreamCamera = camera.copy(name = "")
+        val current = urls
+        // Compare before decrypting: an emission for other settings never touches the KeyStore or stops the service.
+        val newUrls = if (current != null && newStreamCamera == streamCamera && newQuality == quality) {
+            current
+        } else {
+            val decrypt = (application as App).container.passwordCipher::decrypt
+            when (val result = CameraUrls.build(camera, newQuality, decrypt)) {
+                CameraUrls.PasswordUnreadable -> return stopOnce("saved password unreadable")
+                CameraUrls.InvalidUrl -> return stopOnce("saved camera URL invalid")
+                is CameraUrls.Urls -> result
+            }
         }
+        streamCamera = newStreamCamera
         // The overlay text follows the app language on every API level (plan M3 pitfall "Locale in the Service").
         val ui = LocaleHelper.wrap(this, settings.language)
         val name = camera.name.ifBlank { ui.getString(R.string.overlay_camera_name_default) }
