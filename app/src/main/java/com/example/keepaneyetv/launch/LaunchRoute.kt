@@ -6,8 +6,7 @@ import com.example.keepaneyetv.camera.CameraConfig
 enum class LaunchRoute {
     Onboarding,
     CameraForm,
-    /** M4 replaces this with the quick menu. */
-    StopService,
+    QuickMenu,
     StartService;
 
     companion object {
@@ -19,7 +18,7 @@ enum class LaunchRoute {
         ): LaunchRoute = when {
             !hasOverlayPermission -> Onboarding
             camera == null || !passwordOk -> CameraForm
-            serviceRunning -> StopService
+            serviceRunning -> QuickMenu
             else -> StartService
         }
     }

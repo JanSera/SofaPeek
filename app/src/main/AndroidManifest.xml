@@ -26,7 +26,8 @@
         android:theme="@style/Theme.KeepAnEyeTV">
         <activity
             android:name=".launch.LauncherActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
@@ -39,6 +40,12 @@
             android:name=".overlay.OverlayService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <activity
+            android:name=".quickmenu.QuickMenuActivity"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@style/Theme.KeepAnEyeTV.Translucent" />
 
         <activity
             android:name=".settings.SettingsActivity"

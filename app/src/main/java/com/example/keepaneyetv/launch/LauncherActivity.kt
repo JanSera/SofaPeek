@@ -30,6 +30,7 @@ import com.example.keepaneyetv.camera.CameraConfig
 import com.example.keepaneyetv.onboarding.OverlayPermissionScreen
 import com.example.keepaneyetv.overlay.OverlayService
 import com.example.keepaneyetv.player.PlayerConstants
+import com.example.keepaneyetv.quickmenu.QuickMenuActivity
 import com.example.keepaneyetv.settings.Corner
 import com.example.keepaneyetv.settings.HideMode
 import com.example.keepaneyetv.settings.SettingsActivity
@@ -40,6 +41,8 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class LauncherActivity : AppCompatActivity() {
@@ -49,37 +52,17 @@ class LauncherActivity : AppCompatActivity() {
     private var loaded = false
     private var camera: CameraConfig? = null
     private var passwordOk = true
+    private lateinit var routeIntent: Intent
+    private val routeMutex = Mutex()
+    // Launches delivered and not yet handled.
+    private var pending = 0
 
     @OptIn(ExperimentalTvMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        toggled = savedInstanceState?.getBoolean(STATE_TOGGLED) ?: false
         settingsFailures = savedInstanceState?.getInt(STATE_FAILURES) ?: 0
-        val container = (application as App).container
-        lifecycleScope.launch {
-            // Debug extras go into the settings before anything is toggled or started.
-            val wroteExtras = BuildConfig.DEBUG && savedInstanceState == null &&
-                writeDebugExtras(container.settingsRepository)
-            if (wroteExtras && OverlayService.running) {
-                // The service follows the settings flow; it is not stopped.
-                toggled = true
-                finish()
-                return@launch
-            }
-            camera = try {
-                container.settingsRepository.flow.first().cameras.firstOrNull()
-            } catch (e: IOException) {
-                // Never log the message. Route as without a camera: the form opens and can save again.
-                Log.w(PlayerConstants.LOG_TAG, "settings read failed: io error")
-                null
-            }
-            // KeyStore calls stay off the main thread.
-            passwordOk = withContext(Dispatchers.Default) {
-                camera?.encryptedPassword?.let { container.passwordCipher.decrypt(it) != null } ?: true
-            }
-            loaded = true
-            checkPermission()
-        }
+        // A recreated instance routes again, so it never stays on a Permission OK screen.
+        route(intent, savedInstanceState == null)
         setContent {
             KeepAnEyeTVTheme {
                 Surface(Modifier.fillMaxSize(), shape = RectangleShape) {
@@ -99,6 +82,66 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Every launch arrives here: the manifest has launchMode singleTask, so a start while this activity is
+     * still alive (Home pressed early, quick successive starts) is delivered as a new intent, not dropped.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // onResume must not act on the state of the previous launch.
+        toggled = false
+        loaded = false
+        route(intent, true)
+    }
+
+    /**
+     * Runs one launch: debug extras (every launch), then the route. Launches are handled one after the other
+     * and the last one wins: while another launch is queued, this one only writes its extras.
+     * [writeExtras] is false when the system recreates the activity.
+     */
+    private fun route(launchIntent: Intent, writeExtras: Boolean) {
+        val container = (application as App).container
+        pending++
+        lifecycleScope.launch {
+            routeMutex.withLock {
+                var wroteExtras = false
+                try {
+                    // Debug extras go into the settings before anything is toggled or started.
+                    wroteExtras = BuildConfig.DEBUG && writeExtras &&
+                        writeDebugExtras(container.settingsRepository, launchIntent)
+                    // Pending only grows while this block runs. If a launch is queued now, it routes instead.
+                    if (pending == 1) {
+                        camera = try {
+                            container.settingsRepository.flow.first().cameras.firstOrNull()
+                        } catch (e: IOException) {
+                            // Never log the message. Route as without a camera: the form opens and can save again.
+                            Log.w(PlayerConstants.LOG_TAG, "settings read failed: io error")
+                            null
+                        }
+                        // KeyStore calls stay off the main thread.
+                        passwordOk = withContext(Dispatchers.Default) {
+                            camera?.encryptedPassword?.let { container.passwordCipher.decrypt(it) != null } ?: true
+                        }
+                    }
+                } finally {
+                    pending--
+                }
+                if (pending > 0) return@withLock
+                toggled = false
+                if (wroteExtras && OverlayService.running) {
+                    // The service follows the settings flow; it is not stopped.
+                    toggled = true
+                    finish()
+                    return@withLock
+                }
+                routeIntent = launchIntent
+                loaded = true
+                checkPermission()
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         checkPermission()
@@ -114,49 +157,54 @@ class LauncherActivity : AppCompatActivity() {
                 startActivity(
                     Intent(this, SettingsActivity::class.java)
                         .putExtra(SettingsActivity.EXTRA_ONBOARDING, true)
+                        // Reuse an unsaved form that is still open below this activity.
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 )
                 finish()
             }
-            LaunchRoute.StopService, LaunchRoute.StartService -> {
+            LaunchRoute.QuickMenu -> {
                 toggled = true
-                toggleService()
+                startActivity(
+                    Intent(this, QuickMenuActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                )
+                finish()
+            }
+            LaunchRoute.StartService -> {
+                toggled = true
+                startService()
             }
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(STATE_TOGGLED, toggled)
         outState.putInt(STATE_FAILURES, settingsFailures)
     }
 
-    private fun toggleService() {
+    private fun startService() {
         val serviceIntent = Intent(this, OverlayService::class.java)
-        if (OverlayService.running) {
-            startService(serviceIntent.setAction(OverlayService.ACTION_STOP))
-        } else {
-            if (BuildConfig.DEBUG) {
-                if (intent.hasExtra(OverlayService.EXTRA_FORCE_TCP)) {
-                    serviceIntent.putExtra(
-                        OverlayService.EXTRA_FORCE_TCP,
-                        intent.getBooleanExtra(
-                            OverlayService.EXTRA_FORCE_TCP,
-                            PlayerConstants.FORCE_RTP_TCP,
-                        ),
-                    )
-                }
+        if (BuildConfig.DEBUG) {
+            if (routeIntent.hasExtra(OverlayService.EXTRA_FORCE_TCP)) {
                 serviceIntent.putExtra(
-                    OverlayService.EXTRA_STREAM,
-                    intent.getStringExtra(OverlayService.EXTRA_STREAM),
+                    OverlayService.EXTRA_FORCE_TCP,
+                    routeIntent.getBooleanExtra(
+                        OverlayService.EXTRA_FORCE_TCP,
+                        PlayerConstants.FORCE_RTP_TCP,
+                    ),
                 )
             }
-            ContextCompat.startForegroundService(this, serviceIntent)
+            serviceIntent.putExtra(
+                OverlayService.EXTRA_STREAM,
+                routeIntent.getStringExtra(OverlayService.EXTRA_STREAM),
+            )
         }
+        ContextCompat.startForegroundService(this, serviceIntent)
         finish()
     }
 
     /** Debug only. Writes the launch extras into the settings. Returns true if any of them is present. */
-    private suspend fun writeDebugExtras(repository: SettingsRepository): Boolean {
+    private suspend fun writeDebugExtras(repository: SettingsRepository, intent: Intent): Boolean {
         val keys = listOf(EXTRA_CORNER, EXTRA_SIZE, EXTRA_DOT, EXTRA_SHOW_NAME, EXTRA_SHOW_STATUS, EXTRA_SHOW_METER)
         if (keys.none(intent::hasExtra)) return false
         if (intent.hasExtra(EXTRA_CORNER) && intent.getStringExtra(EXTRA_CORNER) == null) {
@@ -178,10 +226,10 @@ class LauncherActivity : AppCompatActivity() {
             WindowSize.entries.firstOrNull { size -> size.name == it }
                 ?: null.also { Log.w(PlayerConstants.LOG_TAG, "unknown size extra, no change") }
         }
-        val dot = boolExtra(EXTRA_DOT)
-        val name = boolExtra(EXTRA_SHOW_NAME)
-        val status = boolExtra(EXTRA_SHOW_STATUS)
-        val meter = boolExtra(EXTRA_SHOW_METER)
+        val dot = boolExtra(intent, EXTRA_DOT)
+        val name = boolExtra(intent, EXTRA_SHOW_NAME)
+        val status = boolExtra(intent, EXTRA_SHOW_STATUS)
+        val meter = boolExtra(intent, EXTRA_SHOW_METER)
         try {
             repository.update {
                 it.copy(
@@ -199,7 +247,7 @@ class LauncherActivity : AppCompatActivity() {
         return true
     }
 
-    private fun boolExtra(key: String): Boolean? {
+    private fun boolExtra(intent: Intent, key: String): Boolean? {
         if (!intent.hasExtra(key)) return null
         if (intent.getBooleanExtra(key, false) != intent.getBooleanExtra(key, true)) {
             Log.w(PlayerConstants.LOG_TAG, "extra $key is not a boolean, no change")
@@ -221,7 +269,6 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private companion object {
-        const val STATE_TOGGLED = "toggled"
         const val STATE_FAILURES = "settings_failures"
         const val EXTRA_CORNER = "corner"
         const val EXTRA_SIZE = "size"

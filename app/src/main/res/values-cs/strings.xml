@@ -184,4 +184,10 @@
     <string name="camera_find_codec_unknown">neznámý kodek</string>
     <!-- M3-T6 -->
     <string name="camera_form_step_label">Krok 2 ze 2</string>
+    <!-- M4-T3 -->
+    <string name="quickmenu_title">Keep an Eye</string>
+    <string name="quickmenu_monitoring">Sledování · %1$s</string>
+    <string name="quickmenu_corner">Roh</string>
+    <string name="quickmenu_stop">Ukončit sledování</string>
+    <string name="quickmenu_hint">Zpět vás vrátí k filmu</string>
 </resources>
