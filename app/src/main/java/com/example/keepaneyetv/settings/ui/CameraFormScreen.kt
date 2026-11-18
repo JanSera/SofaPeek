@@ -1,6 +1,9 @@
 package com.example.keepaneyetv.settings.ui
 
+import android.os.SystemClock
+import android.util.Log
 import android.view.TextureView
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -32,7 +35,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,7 +82,11 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.camera.CameraConfig
+import com.example.keepaneyetv.camera.FindResult
+import com.example.keepaneyetv.camera.RtspProbe
+import com.example.keepaneyetv.camera.StreamFinder
 import com.example.keepaneyetv.player.CameraError
+import com.example.keepaneyetv.player.PlayerConstants
 import com.example.keepaneyetv.settings.CameraFormMode
 import com.example.keepaneyetv.settings.CameraFormState
 import com.example.keepaneyetv.settings.CameraTester
@@ -94,6 +104,7 @@ import com.example.keepaneyetv.ui.theme.KaeOfflineText
 import com.example.keepaneyetv.ui.theme.KaeOnAccent
 import com.example.keepaneyetv.ui.theme.KaeOptionBorder
 import com.example.keepaneyetv.ui.theme.KaeOverlayPill
+import com.example.keepaneyetv.ui.theme.KaeSelectedFill
 import com.example.keepaneyetv.ui.theme.KaeStroke
 import com.example.keepaneyetv.ui.theme.KaeStrokeStrong
 import com.example.keepaneyetv.ui.theme.KaeSurface
@@ -106,10 +117,20 @@ import com.example.keepaneyetv.ui.theme.KaeTextMuted
 import com.example.keepaneyetv.ui.theme.KaeVideoOffline
 import com.example.keepaneyetv.ui.theme.KaeVideoPlaceholder
 import com.example.keepaneyetv.ui.theme.KaeVuInactive
+import com.example.keepaneyetv.ui.theme.KaeWarnBg
+import com.example.keepaneyetv.ui.theme.KaeWarnText
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private val FieldShape = RoundedCornerShape(10.5.dp)
 private val ButtonShape = RoundedCornerShape(12.dp)
 private val SmallShape = RoundedCornerShape(9.dp)
+
+/** State of the Find stream paths chip (mockup prop `detect`). */
+private sealed interface Detect {
+    data class Searching(val ip: String) : Detect
+    data class Done(val result: FindResult) : Detect
+}
 
 /**
  * Camera form with Test connection (UI_SPEC 4.9, boards 10-14). [encrypt] may throw on a KeyStore
@@ -131,6 +152,19 @@ fun CameraFormScreen(
     val textureView = remember { TextureView(context) }
     val firstField = remember { FocusRequester() }
     val defaultName = stringResource(R.string.camera_form_default_name)
+    val userField = remember { FocusRequester() }
+    val findCameraButton = remember { FocusRequester() }
+    val testButton = remember { FocusRequester() }
+    var sheetOpen by remember { mutableStateOf(false) }
+    var detect by remember { mutableStateOf<Detect?>(null) }
+    var findJob by remember { mutableStateOf<Job?>(null) }
+    // Focus target to request one frame after the sheet closes or paths are found.
+    var refocus by remember { mutableStateOf<FocusRequester?>(null) }
+    val scope = rememberCoroutineScope()
+    val finder = remember {
+        // Logs only host:port, path and status code.
+        StreamFinder(RtspProbe(log = { Log.i(PlayerConstants.LOG_TAG, it) })::describe, SystemClock::elapsedRealtime)
+    }
 
     fun stopTest() {
         tester.release()
@@ -148,6 +182,43 @@ fun CameraFormScreen(
         }
     }
     LaunchedEffect(Unit) { firstField.requestFocus() }
+    LaunchedEffect(refocus) {
+        val target = refocus ?: return@LaunchedEffect
+        withFrameNanos { }
+        target.requestFocus()
+        refocus = null
+    }
+
+    fun cancelFind() {
+        findJob?.cancel()
+        findJob = null
+        detect = null
+    }
+    // Back while paths are being tried cancels the search (the sheet has its own Back).
+    BackHandler(enabled = detect is Detect.Searching) { cancelFind() }
+
+    fun findPaths() {
+        if (detect is Detect.Searching) return
+        val errors = state.findPathErrors()
+        if (errors.isNotEmpty()) {
+            state = state.copy(errors = state.errors + errors)
+            return
+        }
+        val host = state.host.trim()
+        val port = state.port.trim().toInt()
+        val user = state.user.trim()
+        val password = state.password.ifEmpty { state.keptPassword }
+        detect = Detect.Searching(host)
+        findJob = scope.launch {
+            val r = finder.find(host, port, user, password)
+            if (r is FindResult.Found) {
+                state = state.update(FormField.MAIN_PATH, r.main).update(FormField.SUB_PATH, r.sub ?: "")
+                refocus = testButton
+            }
+            detect = Detect.Done(r)
+            findJob = null
+        }
+    }
 
     fun test() {
         val urls = state.connectionUrls()
@@ -179,7 +250,14 @@ fun CameraFormScreen(
     }
 
     @Composable
-    fun field(f: FormField, @StringRes label: Int, modifier: Modifier, focus: Modifier = Modifier, @StringRes placeholder: Int? = null) {
+    fun field(
+        f: FormField,
+        @StringRes label: Int,
+        modifier: Modifier,
+        focus: Modifier = Modifier,
+        @StringRes placeholder: Int? = null,
+        trailing: (@Composable () -> Unit)? = null,
+    ) {
         val isPassword = f == FormField.PASSWORD
         val error = state.errors[f]?.let { stringResource(errorText(it)) }
             ?: if (isPassword && state.reEnterPassword && state.password.isEmpty()) stringResource(R.string.camera_form_reenter_password) else null
@@ -190,6 +268,7 @@ fun CameraFormScreen(
             onValueChange = {
                 state = state.update(f, it)
                 saveFailed = false
+                if (f == FormField.HOST || f == FormField.PORT || f == FormField.USER || f == FormField.PASSWORD) cancelFind()
             },
             modifier = modifier,
             fieldModifier = focus,
@@ -204,100 +283,189 @@ fun CameraFormScreen(
                 else -> KeyboardType.Text
             },
             onEditEnd = { if (f == FormField.MAIN_URL || f == FormField.SUB_URL) state = state.splitUserInfo(f) },
+            trailing = trailing,
+            showEnd = f == FormField.MAIN_PATH || f == FormField.SUB_PATH,
         )
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(KaeBg)
-            .padding(horizontal = 72.dp, vertical = 42.dp),
-        horizontalArrangement = Arrangement.spacedBy(48.dp),
-    ) {
-        Column(
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(13.5.dp),
+    Box(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(KaeBg)
+                .padding(horizontal = 72.dp, vertical = 42.dp),
+            horizontalArrangement = Arrangement.spacedBy(48.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.camera_form_title),
-                        style = MaterialTheme.typography.headlineLarge,
-                        lineHeight = 34.5.sp,
-                        color = KaeText,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    LinkButton(
-                        stringResource(if (state.mode == CameraFormMode.DETAILS) R.string.camera_form_to_url else R.string.camera_form_to_details),
-                        onClick = { state = state.switchMode() },
-                    )
-                }
-                val intro = if (state.mode == CameraFormMode.DETAILS) {
-                    buildAnnotatedString { append(stringResource(R.string.camera_form_details_intro)) }
-                } else {
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(color = KaeAccent, fontWeight = FontWeight.SemiBold)) {
-                            append(stringResource(R.string.camera_form_url_advanced))
-                        }
-                        append(stringResource(R.string.camera_form_url_intro))
-                    }
-                }
-                Text(intro, style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, lineHeight = 18.sp, color = KaeTextBody)
-            }
-
             Column(
-                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.5.dp),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(13.5.dp),
             ) {
-                val half = Modifier.weight(1f)
-                if (state.mode == CameraFormMode.DETAILS) {
-                    FieldRow {
-                        field(FormField.HOST, R.string.camera_form_host, half, Modifier.focusRequester(firstField))
-                        field(FormField.PORT, R.string.camera_form_port, half)
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.camera_form_title),
+                            style = MaterialTheme.typography.headlineLarge,
+                            lineHeight = 34.5.sp,
+                            color = KaeText,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        LinkButton(
+                            stringResource(if (state.mode == CameraFormMode.DETAILS) R.string.camera_form_to_url else R.string.camera_form_to_details),
+                            onClick = {
+                                cancelFind()
+                                state = state.switchMode()
+                            },
+                        )
+                    }
+                    val intro = if (state.mode == CameraFormMode.DETAILS) {
+                        buildAnnotatedString { append(stringResource(R.string.camera_form_details_intro)) }
+                    } else {
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(color = KaeAccent, fontWeight = FontWeight.SemiBold)) {
+                                append(stringResource(R.string.camera_form_url_advanced))
+                            }
+                            append(stringResource(R.string.camera_form_url_intro))
+                        }
+                    }
+                    Text(intro, style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, lineHeight = 18.sp, color = KaeTextBody)
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.5.dp),
+                ) {
+                    val half = Modifier.weight(1f)
+                    if (state.mode == CameraFormMode.DETAILS) {
+                        FieldRow {
+                            field(FormField.HOST, R.string.camera_form_host, half, Modifier.focusRequester(firstField)) {
+                                FindButton(Modifier.focusRequester(findCameraButton)) { sheetOpen = true }
+                            }
+                            field(FormField.PORT, R.string.camera_form_port, half)
+                        }
+                        FieldRow {
+                            field(FormField.USER, R.string.camera_form_user, half, Modifier.focusRequester(userField))
+                            field(FormField.PASSWORD, R.string.camera_form_password, half)
+                        }
+                        FieldRow {
+                            field(FormField.MAIN_PATH, R.string.camera_form_main_path, half, placeholder = R.string.camera_form_main_path_hint) {
+                                FindButton(onClick = ::findPaths)
+                            }
+                            field(FormField.SUB_PATH, R.string.camera_form_sub_path, half)
+                        }
+                        detect?.let { DetectChip(it) }
+                    } else {
+                        field(FormField.MAIN_URL, R.string.camera_form_main_url, Modifier.fillMaxWidth(), Modifier.focusRequester(firstField))
+                        field(FormField.SUB_URL, R.string.camera_form_sub_url, Modifier.fillMaxWidth())
+                        FieldRow {
+                            field(FormField.USER, R.string.camera_form_user, half, Modifier.focusRequester(userField))
+                            field(FormField.PASSWORD, R.string.camera_form_password, half)
+                        }
                     }
                     FieldRow {
-                        field(FormField.USER, R.string.camera_form_user, half)
-                        field(FormField.PASSWORD, R.string.camera_form_password, half)
-                    }
-                    FieldRow {
-                        field(FormField.MAIN_PATH, R.string.camera_form_main_path, half, placeholder = R.string.camera_form_main_path_hint)
-                        field(FormField.SUB_PATH, R.string.camera_form_sub_path, half)
-                    }
-                } else {
-                    field(FormField.MAIN_URL, R.string.camera_form_main_url, Modifier.fillMaxWidth(), Modifier.focusRequester(firstField))
-                    field(FormField.SUB_URL, R.string.camera_form_sub_url, Modifier.fillMaxWidth())
-                    FieldRow {
-                        field(FormField.USER, R.string.camera_form_user, half)
-                        field(FormField.PASSWORD, R.string.camera_form_password, half)
+                        field(FormField.NAME, R.string.camera_form_name, half)
+                        Spacer(half)
                     }
                 }
-                FieldRow {
-                    field(FormField.NAME, R.string.camera_form_name, half)
-                    Spacer(half)
+
+                if (saveFailed) {
+                    Text(
+                        stringResource(R.string.camera_form_save_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 9.75.sp,
+                        color = KaeOfflineText,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    FormButton(stringResource(R.string.camera_form_test), primary = false, Modifier.focusRequester(testButton), onClick = ::test)
+                    FormButton(stringResource(R.string.camera_form_save), primary = true, onClick = ::save)
+                    FormButton(stringResource(R.string.camera_form_cancel), primary = false, onClick = onCancel)
                 }
             }
 
-            if (saveFailed) {
-                Text(
-                    stringResource(R.string.camera_form_save_failed),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontSize = 9.75.sp,
-                    color = KaeOfflineText,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                FormButton(stringResource(R.string.camera_form_test), primary = false, onClick = ::test)
-                FormButton(stringResource(R.string.camera_form_save), primary = true, onClick = ::save)
-                FormButton(stringResource(R.string.camera_form_cancel), primary = false, onClick = onCancel)
-            }
+            TestPanel(
+                result = result,
+                textureView = textureView,
+                maskedUrl = state.connectionUrls()?.first?.masked(),
+                modifier = Modifier.padding(top = 48.dp),
+            )
         }
+        if (sheetOpen) {
+            FindCamerasSheet(
+                onPick = { host ->
+                    state = state.update(FormField.HOST, host.ip).update(FormField.PORT, host.port.toString())
+                    cancelFind()
+                    sheetOpen = false
+                    refocus = userField
+                },
+                onClose = {
+                    sheetOpen = false
+                    refocus = findCameraButton
+                },
+            )
+        }
+    }
+}
 
-        TestPanel(
-            result = result,
-            textureView = textureView,
-            maskedUrl = state.connectionUrls()?.first?.masked(),
-            modifier = Modifier.padding(top = 48.dp),
+/** Find button next to a field (search icon + "Find", secondary style, as tall as the input). */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun FindButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val focusWidth = dimensionResource(R.dimen.kae_focus_border)
+    Row(
+        modifier = modifier
+            .height(39.dp)
+            .onSelectKey(onClick)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .background(KaeSurfaceControl, FieldShape)
+            .border(if (focused) focusWidth else 1.dp, if (focused) KaeAccent else KaeStrokeStrong, FieldShape)
+            .padding(horizontal = 10.5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Image(
+            painterResource(R.drawable.ic_search),
+            contentDescription = null,
+            modifier = Modifier.size(12.dp),
+            colorFilter = ColorFilter.tint(KaeTextBody),
         )
+        Text(stringResource(R.string.camera_find), style = MaterialTheme.typography.bodyMedium, fontSize = 11.25.sp, color = KaeText)
+    }
+}
+
+/** Result chip of Find stream paths, under the path fields (mockup prop `detect`). */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun DetectChip(detect: Detect) {
+    val unknown = stringResource(R.string.camera_find_codec_unknown)
+    fun codec(c: String?) = c?.let(StreamFinder::displayCodec) ?: unknown
+    val warn = Triple(KaeWarnBg, KaeOffline, KaeWarnText)
+    val (text, colors) = when (detect) {
+        is Detect.Searching -> stringResource(R.string.camera_find_paths_searching, detect.ip) to
+            Triple(KaeSurfaceControl, KaeTextMuted, KaeTextBody)
+        is Detect.Done -> when (val r = detect.result) {
+            // The mockup fill #1F2A28 has no token; selected_fill is the nearest one.
+            is FindResult.Found -> {
+                val t = if (r.sub == null) {
+                    stringResource(R.string.camera_find_paths_found_main, r.main, codec(r.mainCodec))
+                } else {
+                    stringResource(R.string.camera_find_paths_found, r.main, codec(r.mainCodec), r.sub, codec(r.subCodec))
+                }
+                t to Triple(KaeSelectedFill, KaeLive, KaeTextList)
+            }
+            FindResult.NotFound -> stringResource(R.string.camera_find_paths_none) to warn
+            FindResult.WrongCredentials -> stringResource(R.string.camera_find_paths_refused) to warn
+            FindResult.Unreachable -> stringResource(R.string.camera_form_error_unreachable) to warn
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().background(colors.first, SmallShape).padding(horizontal = 10.5.dp, vertical = 7.5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.5.dp),
+    ) {
+        Box(Modifier.size(7.5.dp).background(colors.second, CircleShape))
+        Text(text, style = MaterialTheme.typography.bodyMedium, fontSize = 10.5.sp, lineHeight = 14.7.sp, color = colors.third)
     }
 }
 
@@ -327,6 +495,9 @@ private fun FormTextField(
     isPassword: Boolean,
     keyboardType: KeyboardType,
     onEditEnd: () -> Unit,
+    trailing: (@Composable () -> Unit)?,
+    // A long value shows its end, with "…" at the start (stream paths).
+    showEnd: Boolean,
 ) {
     var focused by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -361,69 +532,74 @@ private fun FormTextField(
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.5.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontSize = 10.5.sp, color = KaeTextMuted)
-        Box(
-            modifier = fieldModifier
-                .focusRequester(box)
-                .onFocusChanged { focused = it.hasFocus }
-                .onKeyEvent { e ->
-                    val select = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
-                    if (!select || editing) return@onKeyEvent false
-                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) editing = true
-                    true
-                }
-                .focusable()
-                .fillMaxWidth()
-                .height(39.dp)
-                .background(KaeSurfaceControl, FieldShape)
-                .border(if (focused) focusWidth else 1.dp, if (focused) KaeAccent else KaeOptionBorder, FieldShape)
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (editing) {
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(input)
-                        // onFocusChanged also runs once on attach (not focused): only a real loss ends editing.
-                        .onFocusChanged {
-                            if (inputFocused && !it.isFocused) stopEditing(refocus = false)
-                            inputFocused = it.isFocused
-                        }
-                        .onPreviewKeyEvent { e ->
-                            // Back with the keyboard closed: end editing, stay on this field.
-                            if (e.key == Key.Back && e.type == KeyEventType.KeyDown) {
-                                stopEditing(refocus = true)
-                                true
-                            } else {
-                                false
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .then(fieldModifier)
+                    .focusRequester(box)
+                    .onFocusChanged { focused = it.hasFocus }
+                    .onKeyEvent { e ->
+                        val select = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                        if (!select || editing) return@onKeyEvent false
+                        if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) editing = true
+                        true
+                    }
+                    .focusable()
+                    .height(39.dp)
+                    .background(KaeSurfaceControl, FieldShape)
+                    .border(if (focused) focusWidth else 1.dp, if (focused) KaeAccent else KaeOptionBorder, FieldShape)
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (editing) {
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(input)
+                            // onFocusChanged also runs once on attach (not focused): only a real loss ends editing.
+                            .onFocusChanged {
+                                if (inputFocused && !it.isFocused) stopEditing(refocus = false)
+                                inputFocused = it.isFocused
                             }
-                        },
-                    singleLine = true,
-                    textStyle = textStyle,
-                    cursorBrush = SolidColor(KaeAccent),
-                    visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-                    keyboardOptions = KeyboardOptions(
-                        autoCorrectEnabled = false,
-                        keyboardType = keyboardType,
-                        imeAction = ImeAction.Next,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onNext = { stopEditing(refocus = true, next = true) },
-                        onDone = { stopEditing(refocus = true) },
-                    ),
-                )
-            } else {
-                val shown = if (isPassword) "•".repeat(value.length) else value
-                Text(
-                    if (value.isEmpty() && placeholder != null) placeholder else shown,
-                    style = textStyle,
-                    color = if (value.isEmpty()) KaeTextFaint else KaeText,
-                    maxLines = 1,
-                    softWrap = false,
-                )
+                            .onPreviewKeyEvent { e ->
+                                // Back with the keyboard closed: end editing, stay on this field.
+                                if (e.key == Key.Back && e.type == KeyEventType.KeyDown) {
+                                    stopEditing(refocus = true)
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                        singleLine = true,
+                        textStyle = textStyle,
+                        cursorBrush = SolidColor(KaeAccent),
+                        visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+                        keyboardOptions = KeyboardOptions(
+                            autoCorrectEnabled = false,
+                            keyboardType = keyboardType,
+                            imeAction = ImeAction.Next,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { stopEditing(refocus = true, next = true) },
+                            onDone = { stopEditing(refocus = true) },
+                        ),
+                    )
+                } else {
+                    val shown = if (isPassword) "•".repeat(value.length) else value
+                    Text(
+                        if (value.isEmpty() && placeholder != null) placeholder else shown,
+                        style = textStyle,
+                        color = if (value.isEmpty()) KaeTextFaint else KaeText,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = if (showEnd) TextOverflow.StartEllipsis else TextOverflow.Clip,
+                    )
+                }
             }
+            trailing?.invoke()
         }
         if (error != null) {
             Text(error, style = MaterialTheme.typography.bodyMedium, fontSize = 9.75.sp, color = KaeOfflineText)
@@ -454,7 +630,7 @@ private fun LinkButton(text: String, onClick: () -> Unit) {
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun FormButton(text: String, primary: Boolean, onClick: () -> Unit) {
+private fun FormButton(text: String, primary: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val focusWidth = dimensionResource(R.dimen.kae_focus_border)
     val border = when {
@@ -463,7 +639,7 @@ private fun FormButton(text: String, primary: Boolean, onClick: () -> Unit) {
         else -> Modifier.border(1.dp, KaeStrokeStrong, ButtonShape)
     }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .height(42.dp)
             .onSelectKey(onClick)
             .onFocusChanged { focused = it.isFocused }
@@ -649,6 +825,7 @@ private fun errorText(e: FormError): Int = when (e) {
     FormError.BadPort -> R.string.camera_form_error_bad_port
     FormError.Malformed -> R.string.camera_form_error_malformed
     FormError.PasswordRequired -> R.string.camera_form_reenter_password
+    FormError.Required -> R.string.camera_find_required
 }
 
 @StringRes

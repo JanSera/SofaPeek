@@ -9,7 +9,7 @@ enum class CameraFormMode { DETAILS, URL }
 
 enum class FormField { HOST, PORT, MAIN_PATH, SUB_PATH, MAIN_URL, SUB_URL, USER, PASSWORD, NAME }
 
-enum class FormError { NotRtsp, MissingHost, BadPort, Malformed, PasswordRequired }
+enum class FormError { NotRtsp, MissingHost, BadPort, Malformed, PasswordRequired, Required }
 
 /**
  * Values of the camera form (UI_SPEC 4.9). Plain Kotlin, immutable: every change returns a copy.
@@ -120,6 +120,14 @@ data class CameraFormState(
     fun validate(): Map<FormField, FormError> {
         val errs = if (mode == CameraFormMode.DETAILS) detailsErrors() else urlErrors()
         return if (reEnterPassword && password.isEmpty()) errs + (FormField.PASSWORD to FormError.PasswordRequired) else errs
+    }
+
+    /** Errors that block Find stream paths (details mode): address, port, user and a password are needed. */
+    fun findPathErrors(): Map<FormField, FormError> {
+        val errs = detailsErrors().toMutableMap()
+        if (user.isBlank()) errs[FormField.USER] = FormError.Required
+        if (password.isEmpty() && keptPassword == null) errs[FormField.PASSWORD] = FormError.Required
+        return errs
     }
 
     /**

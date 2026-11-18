@@ -164,4 +164,22 @@
     <string name="camera_form_no_picture">No picture after 30 s</string>
     <string name="camera_form_no_picture_hint">The camera answered but sent no picture. Try the sub stream, or a shorter keyframe interval in the camera\'s app.</string>
     <string name="camera_form_no_picture_row">No picture</string>
+    <!-- M3-T5b -->
+    <string name="camera_find">Find</string>
+    <string name="camera_find_title">Cameras on your network</string>
+    <string name="camera_find_range">%1$s – %2$s</string>
+    <string name="camera_find_desc">Devices in %1$s that answer on an RTSP port.</string>
+    <string name="camera_find_searching">Searching %1$s…</string>
+    <string name="camera_find_port">Port %1$d</string>
+    <string name="camera_find_done">Search done · %1$d found</string>
+    <string name="camera_find_none">No cameras answered on port 554 or 8554.</string>
+    <string name="camera_find_again">Search again</string>
+    <string name="camera_find_hint">Not listed? Press Back and type the IP address from the camera\'s app.</string>
+    <string name="camera_find_required">Needed to find the stream path</string>
+    <string name="camera_find_paths_searching">Trying common stream paths on %1$s…</string>
+    <string name="camera_find_paths_found">Found main %1$s (%2$s) and sub %3$s (%4$s). Test connection to check the picture.</string>
+    <string name="camera_find_paths_found_main">Found main %1$s (%2$s).</string>
+    <string name="camera_find_paths_none">No common stream path answered. Look up the path in the camera’s manual.</string>
+    <string name="camera_find_paths_refused">Can\'t sign in to the camera. Check the user name and password.</string>
+    <string name="camera_find_codec_unknown">unknown codec</string>
 </resources>

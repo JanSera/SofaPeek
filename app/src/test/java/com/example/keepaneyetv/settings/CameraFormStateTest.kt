@@ -124,6 +124,28 @@ class CameraFormStateTest {
     }
 
     @Test
+    fun findPathNeedsAddressUserAndPassword() {
+        assertTrue(details(mainPath = "", subPath = "").findPathErrors().isEmpty())
+        assertEquals(
+            mapOf(
+                FormField.HOST to FormError.MissingHost,
+                FormField.PORT to FormError.BadPort,
+                FormField.USER to FormError.Required,
+                FormField.PASSWORD to FormError.Required,
+            ),
+            details(host = "", port = "0", user = " ", password = "").findPathErrors(),
+        )
+    }
+
+    @Test
+    fun findPathAcceptsKeptPassword() {
+        val saved = CameraConfig("Nursery", "rtsp://192.168.1.20:554/stream1", null, "admin", "blob")
+        assertTrue(CameraFormState.fromCameraConfig(saved) { "secret" }.findPathErrors().isEmpty())
+        val unreadable = CameraFormState.fromCameraConfig(saved) { null }
+        assertEquals(mapOf(FormField.PASSWORD to FormError.Required), unreadable.findPathErrors())
+    }
+
+    @Test
     fun prefillFromUrlsPutsPasswordOnlyInPasswordField() {
         val s = CameraFormState.fromUrls("rtsp://admin:pw@192.168.1.20:554/stream1", "rtsp://admin:pw@192.168.1.20:554/stream2")
         assertEquals("192.168.1.20", s.host)
