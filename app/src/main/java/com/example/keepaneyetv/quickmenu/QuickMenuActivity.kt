@@ -33,7 +33,8 @@ class QuickMenuActivity : AppCompatActivity() {
         }
         setContent {
             KeepAnEyeTVTheme {
-                val settings by settingsFlow.collectAsState(initial = null)
+                // The running service keeps the latest settings, so the menu draws on its first frame.
+                val settings by settingsFlow.collectAsState(initial = repository.latest)
                 settings?.let { current ->
                     QuickMenuScreen(
                         settings = current,

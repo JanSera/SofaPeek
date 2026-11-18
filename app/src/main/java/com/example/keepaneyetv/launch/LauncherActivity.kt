@@ -61,6 +61,7 @@ class LauncherActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settingsFailures = savedInstanceState?.getInt(STATE_FAILURES) ?: 0
+        if (openQuickMenuNow(intent)) return
         // A recreated instance routes again, so it never stays on a Permission OK screen.
         route(intent, savedInstanceState == null)
         setContent {
@@ -92,7 +93,30 @@ class LauncherActivity : AppCompatActivity() {
         // onResume must not act on the state of the previous launch.
         toggled = false
         loaded = false
+        if (openQuickMenuNow(intent)) return
         route(intent, true)
+    }
+
+    /**
+     * The overlay already plays: opens the quick menu at once, without drawing this screen, reading the settings
+     * or touching the KeyStore. The service stops itself without a camera or a readable password, so a running
+     * service means LaunchRoute.QuickMenu. Debug extras and queued launches take the normal route.
+     */
+    private fun openQuickMenuNow(launchIntent: Intent): Boolean {
+        if (pending > 0 || !OverlayService.running || !Settings.canDrawOverlays(this)) return false
+        if (BuildConfig.DEBUG && DEBUG_EXTRAS.any(launchIntent::hasExtra)) return false
+        toggled = true
+        startQuickMenu()
+        return true
+    }
+
+    private fun startQuickMenu() {
+        startActivity(
+            Intent(this, QuickMenuActivity::class.java)
+                // A clean task: a Settings screen left behind is cleared, Back returns to what was playing.
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        )
+        finish()
     }
 
     /**
@@ -164,12 +188,7 @@ class LauncherActivity : AppCompatActivity() {
             }
             LaunchRoute.QuickMenu -> {
                 toggled = true
-                startActivity(
-                    Intent(this, QuickMenuActivity::class.java)
-                        // A clean task: a Settings screen left behind is cleared, Back returns to what was playing.
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                )
-                finish()
+                startQuickMenu()
             }
             LaunchRoute.StartService -> {
                 toggled = true
@@ -206,8 +225,7 @@ class LauncherActivity : AppCompatActivity() {
 
     /** Debug only. Writes the launch extras into the settings. Returns true if any of them is present. */
     private suspend fun writeDebugExtras(repository: SettingsRepository, intent: Intent): Boolean {
-        val keys = listOf(EXTRA_CORNER, EXTRA_SIZE, EXTRA_DOT, EXTRA_SHOW_NAME, EXTRA_SHOW_STATUS, EXTRA_SHOW_METER)
-        if (keys.none(intent::hasExtra)) return false
+        if (DEBUG_EXTRAS.none(intent::hasExtra)) return false
         if (intent.hasExtra(EXTRA_CORNER) && intent.getStringExtra(EXTRA_CORNER) == null) {
             Log.w(PlayerConstants.LOG_TAG, "corner extra is not a string, no change")
         }
@@ -277,5 +295,7 @@ class LauncherActivity : AppCompatActivity() {
         const val EXTRA_SHOW_NAME = "show_name"
         const val EXTRA_SHOW_STATUS = "show_status"
         const val EXTRA_SHOW_METER = "show_meter"
+        val DEBUG_EXTRAS =
+            listOf(EXTRA_CORNER, EXTRA_SIZE, EXTRA_DOT, EXTRA_SHOW_NAME, EXTRA_SHOW_STATUS, EXTRA_SHOW_METER)
     }
 }
