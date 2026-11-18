@@ -1,5 +1,6 @@
 package com.example.keepaneyetv.overlay
 
+import android.app.AppOpsManager
 import android.app.Notification
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -11,9 +12,9 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.Display
-import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -29,7 +30,10 @@ import com.example.keepaneyetv.player.ConnectionState
 import com.example.keepaneyetv.player.PlayerConstants
 import com.example.keepaneyetv.settings.AppLanguage
 import com.example.keepaneyetv.settings.AppSettings
+import com.example.keepaneyetv.settings.Corner
+import com.example.keepaneyetv.settings.HideMode
 import com.example.keepaneyetv.settings.StreamQuality
+import com.example.keepaneyetv.settings.WindowSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,6 +57,14 @@ class OverlayService : Service() {
     private var quality: StreamQuality? = null
     private var cameraName: String? = null
     private var language: AppLanguage? = null
+    private var corner = OverlayCorner.BOTTOM_RIGHT
+    private var size = OverlaySize.M
+    private var dot = false
+    private var showName = true
+    private var showStatus = true
+    private var showMeter = true
+    private val handler = Handler(Looper.getMainLooper())
+    private val shrink = Runnable { window?.collapse() }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -70,6 +82,20 @@ class OverlayService : Service() {
         }
     }
 
+    private var appOps: AppOpsManager? = null
+    private val overlayOpListener = AppOpsManager.OnOpChangedListener { _, _ ->
+        handler.post {
+            if (!stopping && !Settings.canDrawOverlays(this)) {
+                stopOnce("overlay permission lost")
+            } else {
+                // Re-check once: the op change can arrive before the permission state settles.
+                handler.postDelayed({
+                    if (!stopping && !Settings.canDrawOverlays(this)) stopOnce("overlay permission lost")
+                }, PERMISSION_RECHECK_MS)
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         running = true
@@ -82,6 +108,9 @@ class OverlayService : Service() {
         )
         getSystemService(DisplayManager::class.java)
             ?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+        appOps = getSystemService(AppOpsManager::class.java)?.also {
+            it.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, overlayOpListener)
+        }
     }
 
     private fun stopOnce(reason: String) {
@@ -124,7 +153,10 @@ class OverlayService : Service() {
         return START_NOT_STICKY
     }
 
-    /** Applies the settings the overlay uses now. Corner, size, audio and detection come in M4-M6. */
+    /**
+     * Applies the settings the overlay uses now: camera and stream quality, language and name, corner, size,
+     * element toggles and hide mode. Audio and detection come in M5-M6.
+     */
     private fun applySettings(settings: AppSettings) {
         val camera = settings.cameras.firstOrNull() ?: return stopOnce("no camera saved")
         val newQuality = qualityOverride ?: settings.streamQuality
@@ -155,6 +187,29 @@ class OverlayService : Service() {
         quality = newQuality
         cameraName = name
         language = settings.language
+        // Layout, elements and dot: before the window exists the values are only stored (startPlayback uses them).
+        val newCorner = when (settings.corner) {
+            Corner.TOP_LEFT -> OverlayCorner.TOP_LEFT
+            Corner.TOP_RIGHT -> OverlayCorner.TOP_RIGHT
+            Corner.BOTTOM_LEFT -> OverlayCorner.BOTTOM_LEFT
+            Corner.BOTTOM_RIGHT -> OverlayCorner.BOTTOM_RIGHT
+        }
+        val newSize = when (settings.size) {
+            WindowSize.S -> OverlaySize.S
+            WindowSize.M -> OverlaySize.M
+            WindowSize.L -> OverlaySize.L
+        }
+        val layoutChanged = newCorner != corner || newSize != size
+        val elementsChanged = settings.showCameraName != showName ||
+            settings.showConnectionStatus != showStatus || settings.showSoundMeter != showMeter
+        val newDot = settings.hideMode == HideMode.DOT
+        val dotChanged = newDot != dot
+        corner = newCorner
+        size = newSize
+        showName = settings.showCameraName
+        showStatus = settings.showConnectionStatus
+        showMeter = settings.showSoundMeter
+        dot = newDot
         when {
             !started -> startPlayback(newUrls, ui, name)
             // Only a change of the URLs, user or password reconnects; a name or language change does not.
@@ -163,6 +218,11 @@ class OverlayService : Service() {
         if (started && textsReason != null) {
             Log.i(TAG, "overlay texts updated reason=$textsReason")
             window?.updateTexts(ui, name)
+        }
+        if (started) {
+            if (layoutChanged) window?.applyLayout(corner, size)
+            if (elementsChanged) window?.applyElements(showName, showStatus, showMeter)
+            if (dotChanged) applyDot(dot)
         }
     }
 
@@ -186,21 +246,14 @@ class OverlayService : Service() {
             "start transport=${if (forceTcp) "TCP" else "UDP"} stream=${newUrls.primaryLabel} " +
                 "url=${forLog(newUrls.primary)} fallback=${newUrls.fallback?.let(::forLog)}",
         )
+        if (stopping) return
         val overlay = OverlayWindow(ui, name)
-        try {
-            overlay.show()
-        } catch (e: WindowManager.BadTokenException) {
-            Log.e(TAG, "overlay window refused: bad token")
-            releaseAll()
-            stopSelf()
-            return
-        } catch (e: SecurityException) {
-            Log.e(TAG, "overlay window refused: permission missing")
-            releaseAll()
-            stopSelf()
-            return
-        }
+        overlay.applyLayout(corner, size)
+        overlay.applyElements(showName, showStatus, showMeter)
+        overlay.onWindowRefused = { stopOnce("overlay window refused") }
+        if (!overlay.show()) return
         window = overlay
+        if (dot) applyDot(true)
         startPlayer(overlay, newUrls)
     }
 
@@ -233,6 +286,17 @@ class OverlayService : Service() {
     private fun forLog(url: String): String =
         (RtspUrl.parse(url) as? RtspUrlResult.Ok)?.url?.withoutUserInfo() ?: "invalid"
 
+    // true: collapse to the dot after DOT_SHRINK_DELAY_MS. false: cancel a pending shrink and expand.
+    private fun applyDot(wantDot: Boolean) {
+        val overlay = window ?: return
+        handler.removeCallbacks(shrink)
+        if (wantDot) {
+            if (!overlay.isCollapsed) handler.postDelayed(shrink, OverlayConstants.DOT_SHRINK_DELAY_MS)
+        } else {
+            overlay.expand()
+        }
+    }
+
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, App.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
@@ -241,17 +305,23 @@ class OverlayService : Service() {
             .build()
 
     private fun releaseAll() {
+        handler.removeCallbacks(shrink)
         settingsJob?.cancel()
         settingsJob = null
         stateJob?.cancel()
         stateJob = null
         player?.release()
         player = null
+        window?.onWindowRefused = null
         window?.hide()
         window = null
     }
 
     override fun onDestroy() {
+        stopping = true
+        appOps?.stopWatchingMode(overlayOpListener)
+        appOps = null
+        handler.removeCallbacksAndMessages(null)
         unregisterReceiver(screenOffReceiver)
         getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
         releaseAll()
@@ -267,6 +337,7 @@ class OverlayService : Service() {
         const val EXTRA_FORCE_TCP = "force_tcp"
         const val EXTRA_STREAM = "stream"
         private const val NOTIFICATION_ID = 1
+        private const val PERMISSION_RECHECK_MS = 500L
         private const val TAG = PlayerConstants.LOG_TAG
 
         @Volatile

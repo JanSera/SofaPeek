@@ -4,8 +4,10 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -16,7 +18,9 @@ import com.example.keepaneyetv.player.CameraError
 import com.example.keepaneyetv.player.ConnectionState
 
 /** Offline cover for the video area: icon, error title, reconnect countdown (UI_SPEC 4.4). */
-class OfflineView(context: Context) : LinearLayout(context) {
+class OfflineView(context: Context, cameraName: String) : LinearLayout(context) {
+    private val icon = ImageView(context)
+    private val name = TextView(context)
     private val title = TextView(context)
     private val countdown = TextView(context)
     private val handler = Handler(Looper.getMainLooper())
@@ -36,11 +40,22 @@ class OfflineView(context: Context) : LinearLayout(context) {
         setBackgroundColor(ContextCompat.getColor(context, R.color.kae_video_offline))
         val gap = resources.getDimensionPixelSize(R.dimen.kae_offline_gap)
         val iconSize = resources.getDimensionPixelSize(R.dimen.kae_icon_size_large)
-        val icon = ImageView(context).apply {
+        icon.apply {
             setImageResource(R.drawable.ic_wifi_off)
             setColorFilter(ContextCompat.getColor(context, R.color.kae_text_muted))
         }
         addView(icon, LayoutParams(iconSize, iconSize))
+        name.apply {
+            text = cameraName
+            typeface = ResourcesCompat.getFont(context, R.font.inter)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_caption_text_size))
+            setTextColor(ContextCompat.getColor(context, R.color.kae_text_muted))
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+        }
+        addView(name, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
         title.apply {
             typeface = ResourcesCompat.getFont(context, R.font.inter_semibold)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_offline_title_text_size))
@@ -57,6 +72,11 @@ class OfflineView(context: Context) : LinearLayout(context) {
             includeFontPadding = false
         }
         addView(countdown, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
+    }
+
+    /** The wifi-off icon is hidden at size S (UI_SPEC 4.4). */
+    fun showIcon(show: Boolean) {
+        icon.visibility = if (show) View.VISIBLE else View.GONE
     }
 
     fun render(state: ConnectionState.Offline) {

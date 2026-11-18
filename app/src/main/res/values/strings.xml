@@ -29,6 +29,7 @@
     <string name="overlay_error_unknown">Camera error</string>
     <string name="overlay_error_refused">Can\'t sign in to the camera</string>
     <string name="overlay_offline_reconnecting">Reconnecting in %1$d s · attempt %2$d</string>
+    <string name="overlay_dot_hint">Monitoring – expands on sound or motion</string>
     <string name="overlay_offline_footer">Detection paused until the camera is back</string>
 
     <!-- M3-T4 -->
@@ -184,4 +185,13 @@
     <string name="camera_find_codec_unknown">unknown codec</string>
     <!-- M3-T6 -->
     <string name="camera_form_step_label">Step 2 of 2</string>
+    <!-- M4-T3 -->
+    <string name="quickmenu_title">Keep an Eye</string>
+    <string name="quickmenu_monitoring">Monitoring · %1$s</string>
+    <string name="quickmenu_corner">Corner</string>
+    <string name="quickmenu_stop">Stop monitoring</string>
+    <string name="quickmenu_hint">Press Back to return to your movie</string>
+    <string name="quickmenu_size_s" translatable="false">S</string>
+    <string name="quickmenu_size_m" translatable="false">M</string>
+    <string name="quickmenu_size_l" translatable="false">L</string>
 </resources>

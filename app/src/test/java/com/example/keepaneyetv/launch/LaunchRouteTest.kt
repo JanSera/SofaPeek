@@ -26,8 +26,8 @@ class LaunchRouteTest {
     }
 
     @Test
-    fun runningServiceIsStopped() {
-        assertEquals(LaunchRoute.StopService, LaunchRoute.decide(true, camera, true, true))
+    fun runningServiceOpensQuickMenu() {
+        assertEquals(LaunchRoute.QuickMenu, LaunchRoute.decide(true, camera, true, true))
     }
 
     @Test
