@@ -2,6 +2,7 @@ package com.example.keepaneyetv.overlay
 
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -40,6 +41,8 @@ class StatusBadgeView(context: Context, cameraName: String) : LinearLayout(conte
             setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_name_text_size))
             setTextColor(ContextCompat.getColor(context, R.color.kae_text))
             includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
         addView(name, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = gap })
         stateText.apply {
@@ -47,9 +50,35 @@ class StatusBadgeView(context: Context, cameraName: String) : LinearLayout(conte
             setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.kae_overlay_caption_text_size))
             setTextColor(ContextCompat.getColor(context, R.color.kae_text_muted))
             includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
         addView(stateText, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = gap })
         render(ConnectionState.Connecting)
+    }
+
+    // The name gives way first: its max width is what is left after the dot and the state text.
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val avail = MeasureSpec.getSize(widthMeasureSpec)
+        if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+            if (name.maxWidth != Int.MAX_VALUE) name.maxWidth = Int.MAX_VALUE
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        val unbounded = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        var used = paddingLeft + paddingRight
+        if (dot.visibility != View.GONE) {
+            used += dot.layoutParams.width + (dot.layoutParams as LayoutParams).let { it.leftMargin + it.rightMargin }
+        }
+        if (stateText.visibility != View.GONE) {
+            stateText.measure(unbounded, unbounded)
+            used += stateText.measuredWidth + (stateText.layoutParams as LayoutParams).let { it.leftMargin + it.rightMargin }
+        }
+        val nameMargin = (name.layoutParams as LayoutParams).let { it.leftMargin + it.rightMargin }
+        // setMaxWidth calls requestLayout: only set it when it changes, or every measure schedules another pass.
+        val nameMax = (avail - used - nameMargin).coerceAtLeast(0)
+        if (name.maxWidth != nameMax) name.maxWidth = nameMax
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
