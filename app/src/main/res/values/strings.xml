@@ -27,6 +27,7 @@
     <string name="overlay_error_not_found">Camera stream not found</string>
     <string name="overlay_error_unsupported_format">Video format not supported</string>
     <string name="overlay_error_unknown">Camera error</string>
+    <string name="overlay_error_refused">Can\'t sign in to the camera</string>
     <string name="overlay_offline_reconnecting">Reconnecting in %1$d s · attempt %2$d</string>
     <string name="overlay_offline_footer">Detection paused until the camera is back</string>
 
@@ -130,7 +131,7 @@
     <string name="camera_form_test_title">Connection test</string>
     <string name="camera_form_idle">Select Test connection to see the picture</string>
     <string name="camera_form_connecting">Connecting…</string>
-    <string name="camera_form_connecting_hint">This takes up to 10 s</string>
+    <string name="camera_form_connecting_hint">This can take a while</string>
     <string name="camera_form_live">Live</string>
     <string name="camera_form_main_stream">Main stream</string>
     <string name="camera_form_sub_stream">Sub stream</string>
@@ -148,4 +149,19 @@
     <string name="camera_form_error_unsupported_hint">This TV cannot play this stream. Try the sub stream.</string>
     <string name="camera_form_error_unknown">Camera error</string>
     <string name="camera_form_error_unknown_hint">Try again.</string>
+    <string name="camera_form_wait_1">Camera found, waiting for a picture</string>
+    <string name="camera_form_wait_1_hint">Cameras send a full picture only every few seconds</string>
+    <string name="camera_form_wait_2">Still waiting…</string>
+    <string name="camera_form_wait_2_hint">Your camera is taking its sweet time</string>
+    <string name="camera_form_wait_3">Any moment now</string>
+    <string name="camera_form_wait_3_hint">Good things come to those who wait. So do keyframes.</string>
+    <string name="camera_form_wait_4">Hmm, still nothing</string>
+    <string name="camera_form_wait_4_hint">We\'re keeping an eye on it. That\'s literally our job.</string>
+    <string name="camera_form_wait_5">Last call, camera</string>
+    <string name="camera_form_wait_5_hint">5 more seconds, then we stop asking nicely</string>
+    <string name="camera_form_error_refused">Can\'t sign in to the camera</string>
+    <string name="camera_form_error_refused_hint">Check the user name and password. A wrong stream path can cause this too.</string>
+    <string name="camera_form_no_picture">No picture after 30 s</string>
+    <string name="camera_form_no_picture_hint">The camera answered but sent no picture. Try the sub stream, or a shorter keyframe interval in the camera\'s app.</string>
+    <string name="camera_form_no_picture_row">No picture</string>
 </resources>

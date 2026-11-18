@@ -21,6 +21,18 @@ class PlayerErrorMapperTest {
         assertEquals(CameraError.NotFound,
             PlayerErrorMapper.map(ioUnspecified, RtspPlaybackException("DESCRIBE 404")))
 
+    @Test fun rtsp403IsRefused() =
+        assertEquals(CameraError.Refused,
+            PlayerErrorMapper.map(ioUnspecified, RtspPlaybackException("DESCRIBE 403")))
+
+    @Test fun rtsp406IsRefused() =
+        assertEquals(CameraError.Refused,
+            PlayerErrorMapper.map(ioUnspecified, RtspPlaybackException("DESCRIBE 406")))
+
+    @Test fun rtsp400IsRefused() =
+        assertEquals(CameraError.Refused,
+            PlayerErrorMapper.map(ioUnspecified, RtspPlaybackException("SETUP 400")))
+
     @Test fun rtspOtherStatusIsUnknown() =
         assertEquals(CameraError.Unknown,
             PlayerErrorMapper.map(ioUnspecified, RtspPlaybackException("SETUP 500")))

@@ -20,7 +20,11 @@ import java.util.IdentityHashMap
  * - exoplayer_rtsp/.../RtspMediaSource.java, line 204: `RtspPlaybackException extends IOException`.
  * - common/.../PlaybackException.java, lines 116-338: the ERROR_CODE_* names used below.
  *
+ * Media3 1.12.0-beta01: same message, checked in the bytecode of RtspClient$MessageListener.
+ *
  * The status is only readable from that message. We parse it here and never expose it.
+ * 401 is a wrong password, 404 a wrong path; any other 4xx (403, 406, ...) is [CameraError.Refused]:
+ * some cameras answer a wrong password with 406.
  */
 object PlayerErrorMapper {
     private val RTSP_STATUS = Regex("""^[A-Z_]+ (\d{3})$""")
@@ -47,6 +51,7 @@ object PlayerErrorMapper {
         return when (status) {
             401 -> CameraError.WrongCredentials
             404 -> CameraError.NotFound
+            in 400..499 -> CameraError.Refused
             else -> null
         }
     }

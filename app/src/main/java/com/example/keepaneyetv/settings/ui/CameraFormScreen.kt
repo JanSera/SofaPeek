@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -35,13 +36,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -193,7 +203,7 @@ fun CameraFormScreen(
                 FormField.HOST, FormField.MAIN_URL, FormField.SUB_URL -> KeyboardType.Uri
                 else -> KeyboardType.Text
             },
-            onFocusLost = { if (f == FormField.MAIN_URL || f == FormField.SUB_URL) state = state.splitUserInfo(f) },
+            onEditEnd = { if (f == FormField.MAIN_URL || f == FormField.SUB_URL) state = state.splitUserInfo(f) },
         )
     }
 
@@ -296,7 +306,13 @@ private fun FieldRow(content: @Composable androidx.compose.foundation.layout.Row
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }
 
-/** Label, single-line input, and an error or hint line under it. No onSelectKey here: the IME needs Enter. */
+/**
+ * Label, input box, and an error or hint line under it (UI_SPEC 4.9, TV text field pattern).
+ * The focusable box only shows the value; it starts no input session. DPAD_CENTER or Enter on the
+ * box starts editing: focus moves into the BasicTextField and the keyboard opens. IME Done/Next ends
+ * editing with focus on the box (Next then moves to the next box); [onEditEnd] runs. Back while the
+ * keyboard is open only closes the keyboard (the IME takes the key); the next Back ends editing.
+ */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun FormTextField(
@@ -310,48 +326,105 @@ private fun FormTextField(
     placeholder: String?,
     isPassword: Boolean,
     keyboardType: KeyboardType,
-    onFocusLost: () -> Unit,
+    onEditEnd: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var moveNext by remember { mutableStateOf(false) }
+    var inputFocused by remember { mutableStateOf(false) }
+    val box = remember { FocusRequester() }
+    val input = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val focusWidth = dimensionResource(R.dimen.kae_focus_border)
     val textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.75.sp, color = KaeText)
+
+    // refocus: put focus back on the box first, so focus never falls out of the form.
+    fun stopEditing(refocus: Boolean, next: Boolean = false) {
+        if (!editing) return
+        if (refocus) box.requestFocus()
+        moveNext = next
+        inputFocused = false
+        editing = false
+        onEditEnd()
+    }
+
+    LaunchedEffect(editing) {
+        if (editing) {
+            input.requestFocus()
+            keyboard?.show()
+        } else if (moveNext) {
+            moveNext = false
+            focusManager.moveFocus(FocusDirection.Next)
+        }
+    }
+
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.5.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontSize = 10.5.sp, color = KaeTextMuted)
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
+        Box(
             modifier = fieldModifier
+                .focusRequester(box)
+                .onFocusChanged { focused = it.hasFocus }
+                .onKeyEvent { e ->
+                    val select = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                    if (!select || editing) return@onKeyEvent false
+                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) editing = true
+                    true
+                }
+                .focusable()
                 .fillMaxWidth()
-                .onFocusChanged {
-                    if (focused && !it.isFocused) onFocusLost()
-                    focused = it.isFocused
-                },
-            singleLine = true,
-            textStyle = textStyle,
-            cursorBrush = SolidColor(KaeAccent),
-            visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = KeyboardOptions(
-                autoCorrectEnabled = false,
-                keyboardType = keyboardType,
-                imeAction = ImeAction.Next,
-            ),
-            decorationBox = { inner ->
-                Box(
+                .height(39.dp)
+                .background(KaeSurfaceControl, FieldShape)
+                .border(if (focused) focusWidth else 1.dp, if (focused) KaeAccent else KaeOptionBorder, FieldShape)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (editing) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(39.dp)
-                        .background(KaeSurfaceControl, FieldShape)
-                        .border(if (focused) focusWidth else 1.dp, if (focused) KaeAccent else KaeOptionBorder, FieldShape)
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (value.isEmpty() && placeholder != null) {
-                        Text(placeholder, style = textStyle, color = KaeTextFaint)
-                    }
-                    inner()
-                }
-            },
-        )
+                        .focusRequester(input)
+                        // onFocusChanged also runs once on attach (not focused): only a real loss ends editing.
+                        .onFocusChanged {
+                            if (inputFocused && !it.isFocused) stopEditing(refocus = false)
+                            inputFocused = it.isFocused
+                        }
+                        .onPreviewKeyEvent { e ->
+                            // Back with the keyboard closed: end editing, stay on this field.
+                            if (e.key == Key.Back && e.type == KeyEventType.KeyDown) {
+                                stopEditing(refocus = true)
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                    singleLine = true,
+                    textStyle = textStyle,
+                    cursorBrush = SolidColor(KaeAccent),
+                    visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false,
+                        keyboardType = keyboardType,
+                        imeAction = ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { stopEditing(refocus = true, next = true) },
+                        onDone = { stopEditing(refocus = true) },
+                    ),
+                )
+            } else {
+                val shown = if (isPassword) "•".repeat(value.length) else value
+                Text(
+                    if (value.isEmpty() && placeholder != null) placeholder else shown,
+                    style = textStyle,
+                    color = if (value.isEmpty()) KaeTextFaint else KaeText,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
         if (error != null) {
             Text(error, style = MaterialTheme.typography.bodyMedium, fontSize = 9.75.sp, color = KaeOfflineText)
         } else if (hint != null) {
@@ -453,7 +526,7 @@ private fun TestPanel(result: TestResult, textureView: TextureView, maskedUrl: S
 @Composable
 private fun Preview(result: TestResult, textureView: TextureView) {
     val main = result.main
-    val testing = main is StreamStatus.Testing || result.sub is StreamStatus.Testing
+    val testing = (main as? StreamStatus.Testing) ?: (result.sub as? StreamStatus.Testing)
     Box(
         Modifier
             .fillMaxWidth()
@@ -463,37 +536,22 @@ private fun Preview(result: TestResult, textureView: TextureView) {
     ) {
         AndroidView(factory = { textureView }, modifier = Modifier.fillMaxSize())
         when {
-            testing -> Column(
-                Modifier.fillMaxSize().background(KaeVideoPlaceholder),
-                verticalArrangement = Arrangement.spacedBy(7.5.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                PreviewIcon(R.drawable.ic_clock)
-                Text(stringResource(R.string.camera_form_connecting), style = MaterialTheme.typography.labelLarge, fontSize = 11.25.sp, color = KaeText)
-                Text(stringResource(R.string.camera_form_connecting_hint), style = MaterialTheme.typography.bodyMedium, fontSize = 9.75.sp, color = KaeTextMuted)
+            testing != null -> {
+                val (title, hint) = WAIT_TEXTS[testing.step.coerceIn(0, WAIT_TEXTS.lastIndex)]
+                PreviewMessage(R.drawable.ic_clock, title, hint, KaeVideoPlaceholder)
             }
-            main is StreamStatus.Failed -> Column(
-                Modifier.fillMaxSize().background(KaeVideoOffline).padding(horizontal = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(7.5.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                PreviewIcon(if (main.error == CameraError.WrongCredentials) R.drawable.ic_lock else R.drawable.ic_wifi_off)
-                Text(
-                    stringResource(errorTitle(main.error)),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontSize = 11.25.sp,
-                    color = KaeText,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    stringResource(errorHint(main.error)),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontSize = 9.75.sp,
-                    lineHeight = 14.sp,
-                    color = KaeTextMuted,
-                    textAlign = TextAlign.Center,
-                )
-            }
+            main is StreamStatus.Failed -> PreviewMessage(
+                if (main.error == CameraError.WrongCredentials || main.error == CameraError.Refused) R.drawable.ic_lock else R.drawable.ic_wifi_off,
+                errorTitle(main.error),
+                errorHint(main.error),
+                KaeVideoOffline,
+            )
+            main is StreamStatus.NoPicture -> PreviewMessage(
+                R.drawable.ic_clock,
+                R.string.camera_form_no_picture,
+                R.string.camera_form_no_picture_hint,
+                KaeVideoOffline,
+            )
             main is StreamStatus.Works -> Row(
                 modifier = Modifier
                     .padding(9.dp)
@@ -509,6 +567,44 @@ private fun Preview(result: TestResult, textureView: TextureView) {
                 Text(stringResource(R.string.camera_form_idle), style = MaterialTheme.typography.bodyMedium, fontSize = 11.25.sp, color = KaeTextMuted)
             }
         }
+    }
+}
+
+/** Preview title and line while waiting, one pair per CameraTester.MESSAGE_STEP_MS (UI_SPEC 4.9). */
+private val WAIT_TEXTS = listOf(
+    R.string.camera_form_connecting to R.string.camera_form_connecting_hint,
+    R.string.camera_form_wait_1 to R.string.camera_form_wait_1_hint,
+    R.string.camera_form_wait_2 to R.string.camera_form_wait_2_hint,
+    R.string.camera_form_wait_3 to R.string.camera_form_wait_3_hint,
+    R.string.camera_form_wait_4 to R.string.camera_form_wait_4_hint,
+    R.string.camera_form_wait_5 to R.string.camera_form_wait_5_hint,
+)
+
+/** Icon, title and hint centered in the preview box (testing and error states). */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun PreviewMessage(@DrawableRes icon: Int, @StringRes title: Int, @StringRes hint: Int, background: Color) {
+    Column(
+        Modifier.fillMaxSize().background(background).padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(7.5.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PreviewIcon(icon)
+        Text(
+            stringResource(title),
+            style = MaterialTheme.typography.labelLarge,
+            fontSize = 11.25.sp,
+            color = KaeText,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            stringResource(hint),
+            style = MaterialTheme.typography.bodyMedium,
+            fontSize = 9.75.sp,
+            lineHeight = 14.sp,
+            color = KaeTextMuted,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -528,15 +624,16 @@ private fun ResultRow(label: String, status: StreamStatus) {
     val text = when (status) {
         StreamStatus.NotTested -> stringResource(R.string.camera_form_not_tested)
         StreamStatus.Waiting -> stringResource(R.string.camera_form_waiting)
-        StreamStatus.Testing -> stringResource(R.string.camera_form_testing)
+        is StreamStatus.Testing -> stringResource(R.string.camera_form_testing)
         is StreamStatus.Works -> stringResource(R.string.camera_form_works, status.width, status.height, status.codec)
         is StreamStatus.Failed -> stringResource(errorTitle(status.error))
+        StreamStatus.NoPicture -> stringResource(R.string.camera_form_no_picture_row)
     }
     val (color, dot) = when (status) {
         StreamStatus.NotTested, StreamStatus.Waiting -> KaeTextFaint to KaeVuInactive
-        StreamStatus.Testing -> KaeTextBody to KaeTextMuted
+        is StreamStatus.Testing -> KaeTextBody to KaeTextMuted
         is StreamStatus.Works -> KaeTextBody to KaeLive
-        is StreamStatus.Failed -> KaeOfflineText to KaeOffline
+        is StreamStatus.Failed, StreamStatus.NoPicture -> KaeOfflineText to KaeOffline
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.5.dp)) {
         Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontSize = 11.25.sp, color = KaeTextList)
@@ -560,6 +657,7 @@ private fun errorTitle(e: CameraError): Int = when (e) {
     CameraError.Unreachable -> R.string.camera_form_error_unreachable
     CameraError.NotFound -> R.string.camera_form_error_not_found
     CameraError.UnsupportedFormat -> R.string.camera_form_error_unsupported
+    CameraError.Refused -> R.string.camera_form_error_refused
     CameraError.Unknown -> R.string.camera_form_error_unknown
 }
 
@@ -569,5 +667,6 @@ private fun errorHint(e: CameraError): Int = when (e) {
     CameraError.Unreachable -> R.string.camera_form_error_unreachable_hint
     CameraError.NotFound -> R.string.camera_form_error_not_found_hint
     CameraError.UnsupportedFormat -> R.string.camera_form_error_unsupported_hint
+    CameraError.Refused -> R.string.camera_form_error_refused_hint
     CameraError.Unknown -> R.string.camera_form_error_unknown_hint
 }

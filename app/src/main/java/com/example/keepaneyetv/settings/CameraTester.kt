@@ -6,10 +6,12 @@ import android.os.Looper
 import android.util.Log
 import android.view.TextureView
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -22,9 +24,13 @@ import com.example.keepaneyetv.player.PlayerErrorMapper
 sealed interface StreamStatus {
     data object NotTested : StreamStatus
     data object Waiting : StreamStatus
-    data object Testing : StreamStatus
+    /** [step] counts [CameraTester.MESSAGE_STEP_MS] periods since the stream test started. */
+    data class Testing(val step: Int = 0) : StreamStatus
     data class Works(val width: Int, val height: Int, val codec: String) : StreamStatus
     data class Failed(val error: CameraError) : StreamStatus
+
+    /** The camera described a video track, but no frame came within [CameraTester.TEST_TIMEOUT_MS]. */
+    data object NoPicture : StreamStatus
 }
 
 data class TestResult(val main: StreamStatus, val sub: StreamStatus) {
@@ -35,7 +41,8 @@ data class TestResult(val main: StreamStatus, val sub: StreamStatus) {
 
 /**
  * Test connection (M3-T5): plays the main stream, then the sub stream, each in its own temporary
- * ExoPlayer, until the first frame, an error or [TIMEOUT_MS]. Never two players at once; the player
+ * ExoPlayer, until the first frame, an error or [TEST_TIMEOUT_MS]. While waiting, the status steps
+ * every [MESSAGE_STEP_MS] (the preview text changes). Never two players at once; the player
  * is released after each result. Main thread only. Logs only `withoutUserInfo()` and the error code name.
  */
 @OptIn(UnstableApi::class)
@@ -47,13 +54,16 @@ class CameraTester(private val context: Context) {
     fun start(view: TextureView, main: RtspUrl, sub: RtspUrl?, onResult: (TestResult) -> Unit) {
         release()
         val id = run
-        onResult(TestResult(StreamStatus.Testing, if (sub == null) StreamStatus.NotTested else StreamStatus.Waiting))
-        play(view, main, id) { m ->
+        val waiting = if (sub == null) StreamStatus.NotTested else StreamStatus.Waiting
+        onResult(TestResult(StreamStatus.Testing(), waiting))
+        play(view, main, id, onStep = { onResult(TestResult(StreamStatus.Testing(it), waiting)) }) { m ->
             if (m !is StreamStatus.Works || sub == null) {
                 onResult(TestResult(m, StreamStatus.NotTested))
             } else {
-                onResult(TestResult(m, StreamStatus.Testing))
-                play(view, sub, id) { s -> onResult(TestResult(m, s)) }
+                onResult(TestResult(m, StreamStatus.Testing()))
+                play(view, sub, id, onStep = { onResult(TestResult(m, StreamStatus.Testing(it))) }) { s ->
+                    onResult(TestResult(m, s))
+                }
             }
         }
     }
@@ -66,7 +76,7 @@ class CameraTester(private val context: Context) {
         player = null
     }
 
-    private fun play(view: TextureView, url: RtspUrl, id: Int, done: (StreamStatus) -> Unit) {
+    private fun play(view: TextureView, url: RtspUrl, id: Int, onStep: (Int) -> Unit, done: (StreamStatus) -> Unit) {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 PlayerConstants.MIN_BUFFER_MS,
@@ -89,7 +99,13 @@ class CameraTester(private val context: Context) {
             done(status)
         }
 
+        // Set once the camera has described a video track (DESCRIBE/SETUP answered).
+        var hasVideoTrack = false
         exo.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                if (tracks.containsType(C.TRACK_TYPE_VIDEO)) hasVideoTrack = true
+            }
+
             override fun onRenderedFirstFrame() {
                 val f = exo.videoFormat
                 Log.i(TAG, "test works: ${url.withoutUserInfo()}")
@@ -101,10 +117,13 @@ class CameraTester(private val context: Context) {
                 finish(StreamStatus.Failed(PlayerErrorMapper.map(error.errorCode, error.cause)))
             }
         })
+        for (step in 1 until (TEST_TIMEOUT_MS / MESSAGE_STEP_MS).toInt()) {
+            handler.postDelayed({ if (id == run && player === exo) onStep(step) }, step * MESSAGE_STEP_MS)
+        }
         handler.postDelayed({
-            Log.w(TAG, "test timeout: ${url.withoutUserInfo()}")
-            finish(StreamStatus.Failed(CameraError.Unreachable))
-        }, TIMEOUT_MS)
+            Log.w(TAG, "test timeout: ${url.withoutUserInfo()} videoTrack=$hasVideoTrack")
+            finish(if (hasVideoTrack) StreamStatus.NoPicture else StreamStatus.Failed(CameraError.Unreachable))
+        }, TEST_TIMEOUT_MS)
 
         Log.i(TAG, "test start: ${url.withoutUserInfo()}")
         exo.setMediaSource(
@@ -116,11 +135,12 @@ class CameraTester(private val context: Context) {
         exo.playWhenReady = true
     }
 
-    private companion object {
-        const val TAG = PlayerConstants.LOG_TAG
-        const val TIMEOUT_MS = 10_000L
+    companion object {
+        const val TEST_TIMEOUT_MS = 30_000L
+        const val MESSAGE_STEP_MS = 5_000L
+        private const val TAG = PlayerConstants.LOG_TAG
 
-        fun codecName(mime: String?): String = when (mime) {
+        private fun codecName(mime: String?): String = when (mime) {
             MimeTypes.VIDEO_H264 -> "H.264"
             MimeTypes.VIDEO_H265 -> "H.265"
             null -> ""
