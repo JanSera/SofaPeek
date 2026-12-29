@@ -114,9 +114,9 @@ fun QuickMenuScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Image(
-                    painterResource(R.drawable.ic_eye),
+                    painterResource(R.drawable.ic_sofa),
                     contentDescription = null,
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(28.dp, 21.dp),
                     colorFilter = ColorFilter.tint(PeekAccent),
                 )
                 Text(

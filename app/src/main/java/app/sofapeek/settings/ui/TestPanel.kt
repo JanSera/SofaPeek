@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -110,7 +111,15 @@ private fun Preview(result: TestResult, textureView: TextureView) {
             .clip(SmallShape)
             .background(PeekVideoPlaceholder),
     ) {
-        AndroidView(factory = { textureView }, modifier = Modifier.fillMaxSize())
+        // Scaled, not resized: the player is gone after a test, and its last frame would not follow a new view size.
+        val stretch = previewStretch(result)
+        AndroidView(
+            factory = { textureView },
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = 1f / maxOf(stretch, 1f)
+                scaleY = minOf(stretch, 1f)
+            },
+        )
         when {
             testing != null -> {
                 val (title, hint) = WAIT_TEXTS[testing.step.coerceIn(0, WAIT_TEXTS.lastIndex)]
@@ -144,6 +153,16 @@ private fun Preview(result: TestResult, textureView: TextureView) {
             }
         }
     }
+}
+
+/**
+ * How much the 16:9 preview box stretches the picture of the stream tested last: above 1 it is too wide, below 1
+ * too tall. 1 for an unknown size.
+ */
+private fun previewStretch(result: TestResult): Float {
+    val shown = result.sub as? StreamStatus.Works ?: result.main as? StreamStatus.Works ?: return 1f
+    if (shown.width <= 0 || shown.height <= 0) return 1f
+    return 16f / 9f * shown.height / shown.width
 }
 
 /** Preview title and line while waiting, one pair per CameraTester.MESSAGE_STEP_MS. */
