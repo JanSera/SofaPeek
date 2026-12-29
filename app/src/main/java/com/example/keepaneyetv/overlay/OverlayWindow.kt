@@ -201,6 +201,8 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         root.setPadding(stroke, stroke, stroke, stroke)
 
         val match = ViewGroup.LayoutParams.MATCH_PARENT
+        // Opaque bars beside a picture that is not 16:9; the card itself is slightly see-through.
+        video.setBackgroundColor(ContextCompat.getColor(context, R.color.kae_bg_deep))
         video.addView(textureView, FrameLayout.LayoutParams(match, match))
         video.addView(placeholder, FrameLayout.LayoutParams(match, match))
         video.addView(offlineView, FrameLayout.LayoutParams(match, match))
