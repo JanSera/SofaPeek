@@ -15,6 +15,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -92,6 +93,9 @@ class CameraPlayer(
     }
 
     private var attempt: Attempt? = null
+
+    /** Called on the main thread with the size of the decoded picture; 0 x 0 when unknown. */
+    var onVideoSize: ((width: Int, height: Int, pixelWidthHeightRatio: Float) -> Unit)? = null
     private val liveCatchUp = LiveCatchUp(
         PlayerConstants.LIVE_TARGET_LAG_MS,
         PlayerConstants.LIVE_RESUME_LAG_MS,
@@ -152,8 +156,9 @@ class CameraPlayer(
     }
 
     // Plays faster while the picture is behind live (the camera sends no RTP-Info, so the clock
-    // starts at the first RTP packet and the first keyframe is W seconds late). Never seeks:
-    // a seek inside the RTSP buffer leaves RtspMediaPeriod.requestedSeekPositionUs set.
+    // starts at the first RTP packet and the first keyframe is W seconds late). This loop only changes the speed:
+    // a seek inside the RTSP buffer leaves RtspMediaPeriod.requestedSeekPositionUs set. The only seek is the
+    // one jump to the first keyframe in onRenderedFirstFrame.
     private val catchUp = object : Runnable {
         override fun run() {
             val exo = player
@@ -231,7 +236,7 @@ class CameraPlayer(
                 droppedFrames: Int,
                 elapsedMs: Long,
             ) {
-                Log.i(TAG, "dropped frames: $droppedFrames in $elapsedMs ms")
+                if (BuildConfig.DEBUG) Log.i(TAG, "dropped frames: $droppedFrames in $elapsedMs ms")
             }
         })
         // Called on the playback thread: only touches this attempt and the thread-safe watchdog.
@@ -268,8 +273,6 @@ class CameraPlayer(
                 _state.value = ConnectionState.Playing
                 mainHandler.removeCallbacks(stallCheck)
                 mainHandler.postDelayed(stallCheck, PlayerConstants.STALL_CHECK_INTERVAL_MS)
-                mainHandler.removeCallbacks(lagLog)
-                mainHandler.postDelayed(lagLog, PlayerConstants.LAG_LOG_INTERVAL_MS)
                 mainHandler.removeCallbacks(catchUp)
                 mainHandler.post(catchUp)
                 val pts = a.keyframePtsUs
@@ -286,9 +289,16 @@ class CameraPlayer(
                     }
                 }
                 if (BuildConfig.DEBUG) {
+                    mainHandler.removeCallbacks(lagLog)
+                    mainHandler.postDelayed(lagLog, PlayerConstants.LAG_LOG_INTERVAL_MS)
                     mainHandler.removeCallbacks(frameLog)
                     mainHandler.postDelayed(frameLog, FRAME_LOG_INTERVAL_MS)
                 }
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (exo !== player) return
+                onVideoSize?.invoke(videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {

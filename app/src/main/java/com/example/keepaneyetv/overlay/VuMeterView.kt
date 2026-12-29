@@ -10,7 +10,7 @@ import com.example.keepaneyetv.R
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-/** VU meter: 10 bars, bottom-aligned, lit from the left by the sound level (UI_SPEC 4.1, 4.2). */
+/** VU meter: 10 bars, bottom-aligned, lit from the left by the sound level. */
 class VuMeterView(context: Context) : View(context) {
     private val barWidth = resources.getDimension(R.dimen.kae_vu_bar_width)
     private val gap = resources.getDimension(R.dimen.kae_vu_bar_gap)

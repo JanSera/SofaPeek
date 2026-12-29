@@ -3,7 +3,7 @@ package com.example.keepaneyetv.player
 object PlayerConstants {
     const val LOG_TAG = "KeepAnEye"
 
-    // RTSP over TCP by default. M1 measures TCP vs UDP on the TV and decides.
+    // RTSP over TCP by default.
     const val FORCE_RTP_TCP = true
 
     // DefaultLoadControl.Builder.setBufferDurationsMs(min, max, forPlayback, forPlaybackAfterRebuffer)
@@ -19,7 +19,7 @@ object PlayerConstants {
     const val STALL_CHECK_INTERVAL_MS = 1_000L
 
     // Connecting with no first frame for this long counts as a failure.
-    // The emulator needed 10-13 s to the first frame. Tune at the M2 gate.
+    // The emulator needed 10-13 s to the first frame.
     const val CONNECT_TIMEOUT_MS = 20_000L
 
     // Lag diagnostics after the first frame: bufferedPosition - currentPosition.

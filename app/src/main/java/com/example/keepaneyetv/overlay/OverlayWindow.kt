@@ -142,6 +142,10 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         pushLayout()
     }
     private var collapsed = false
+    // Size of the decoded picture, 0 until the player reports it.
+    private var videoWidth = 0
+    private var videoHeight = 0
+    private var pixelRatio = 1f
     private val cardBackground: GradientDrawable
 
     val isCollapsed: Boolean get() = collapsed
@@ -248,7 +252,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         }
     }
 
-    // Takes the free width of the footer and is right-aligned in it (UI_SPEC 4.1).
+    // Takes the free width of the footer and is right-aligned in it.
     private fun captionParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
 
     private fun captionView(ui: Context) = TextView(ui).apply {
@@ -294,7 +298,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         applyEvent()
     }
 
-    /** Element toggles (board M4-d). */
+    /** Element toggles. */
     fun applyElements(name: Boolean, status: Boolean, meter: Boolean) {
         showName = name
         showStatus = status
@@ -303,7 +307,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         updateFooter()
     }
 
-    /** Which detection the caption names (UI_SPEC 4.1). The caption follows the settings. */
+    /** Which detection the caption names. The caption follows the settings. */
     fun setWatching(sound: Boolean, motion: Boolean) {
         if (sound == watchSound && motion == watchMotion) return
         watchSound = sound
@@ -311,7 +315,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         updateFooter()
     }
 
-    /** "Audio on for this event" (UI_SPEC 4.2). */
+    /** "Audio on for this event". */
     fun setAudioCaption(on: Boolean) {
         if (on == audioCaption) return
         audioCaption = on
@@ -341,7 +345,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         speaker.visibility = if (meter) View.VISIBLE else View.GONE
         vuMeter.visibility = if (meter) View.VISIBLE else View.GONE
         caption.visibility = if (hasCaption) View.VISIBLE else View.GONE
-        // UI_SPEC 4.1: hidden when all window elements are off (or collapsed). An empty bar (no meter, no caption) is hidden too.
+        // Hidden when all window elements are off (or collapsed). An empty bar (no meter, no caption) is hidden too.
         val anyElement = showMeter || showName || showStatus
         footer.visibility = if (!collapsed && (offline || (anyElement && (meter || hasCaption)))) View.VISIBLE else View.GONE
     }
@@ -425,11 +429,13 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         )
     }
 
-    /** Shrinks the same window to the dot (UI_SPEC 4.3). The texture view stays attached and visible at 2x2 px. */
+    /** Shrinks the same window to the dot. The texture view stays attached and visible at 2x2 px. */
     fun collapse() {
         if (collapsed) return
         collapsed = true
         video.layoutParams = LinearLayout.LayoutParams(DOT_TEXTURE_PX, DOT_TEXTURE_PX)
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        textureView.layoutParams = FrameLayout.LayoutParams(match, match)
         updateFooter()
         applyEvent()
         root.background = null
@@ -477,12 +483,32 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         windowRoot.addView(hint, if (left) 1 else 0)
     }
 
-    private fun applyVideoSize() {
+    /** Size of the decoded picture. It is fitted into the 16:9 video area; the card does not change. */
+    fun setVideoSize(width: Int, height: Int, pixelWidthHeightRatio: Float) {
+        videoWidth = width
+        videoHeight = height
+        pixelRatio = pixelWidthHeightRatio
+        if (!collapsed) fitTexture()
+    }
+
+    // The card's outer width is the rect width; the border padding comes out of the video.
+    private fun videoAreaWidth(): Int {
         val metrics = context.resources.displayMetrics
         val rect = OverlayLayout.videoRect(metrics.widthPixels, metrics.heightPixels, metrics.density, corner, size)
-        // The card's outer width is the rect width; the border padding comes out of the video.
-        val w = rect.width - 2 * stroke
+        return rect.width - 2 * stroke
+    }
+
+    // Sizes the texture view itself, so the bars beside it are not part of its bitmap (motion detection).
+    private fun fitTexture() {
+        val w = videoAreaWidth()
+        val fit = OverlayLayout.fitVideo(w, w * 9 / 16, videoWidth, videoHeight, pixelRatio)
+        textureView.layoutParams = FrameLayout.LayoutParams(fit.width, fit.height, Gravity.CENTER)
+    }
+
+    private fun applyVideoSize() {
+        val w = videoAreaWidth()
         val h = w * 9 / 16
+        fitTexture()
         video.layoutParams = LinearLayout.LayoutParams(w, h)
         // The footer is exactly as wide as the video: a long caption is cut, it never widens the card.
         footer.layoutParams = LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
