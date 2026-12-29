@@ -78,7 +78,7 @@ private val RowShape = RoundedCornerShape(10.5.dp)
 private val SmallButtonShape = RoundedCornerShape(9.dp)
 
 /**
- * Find cameras sheet (board 15, sheet style of UI_SPEC 4.8): scans the TV's subnet on ports 554
+ * Find cameras sheet: scans the TV's subnet on ports 554
  * and 8554 and lists the hosts that answer. Selecting a row calls [onPick]. Back calls [onClose];
  * leaving the composition cancels a running scan. Focus stays inside the sheet.
  */

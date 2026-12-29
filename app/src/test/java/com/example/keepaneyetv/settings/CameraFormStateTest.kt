@@ -43,7 +43,9 @@ class CameraFormStateTest {
         assertEquals("rtsp://192.168.1.20:554/stream1", u.mainUrl)
         assertEquals("rtsp://192.168.1.20:554/stream2", u.subUrl)
 
-        val d = u.update(FormField.MAIN_URL, "rtsp://10.0.0.5:8554/live").switchMode()
+        val d = u.update(FormField.MAIN_URL, "rtsp://10.0.0.5:8554/live")
+            .update(FormField.SUB_URL, "rtsp://10.0.0.5:8554/stream2")
+            .switchMode()
         assertEquals(CameraFormMode.DETAILS, d.mode)
         assertEquals("10.0.0.5", d.host)
         assertEquals("8554", d.port)
@@ -162,6 +164,57 @@ class CameraFormStateTest {
         assertTrue(s.hasKeptPassword)
         assertEquals("blob", s.toCameraConfig({ error("must not encrypt") }, "Camera")!!.encryptedPassword)
         assertEquals("secret", s.connectionUrls()!!.first.password)
+    }
+
+    @Test
+    fun switchToDetailsIsPossibleUnlessSubHasItsOwnAddress() {
+        assertTrue(url("rtsp://cam/x", "rtsp://CAM:554/y").canSwitchToDetails)
+        assertTrue(url("rtsp://cam/x").canSwitchToDetails)
+        assertTrue(url("rtsp://cam:abc/x", "rtsp://other/y").canSwitchToDetails)
+        assertFalse(url("rtsp://cam/x", "rtsp://other/y").canSwitchToDetails)
+        assertFalse(url("rtsp://cam/x", "rtsp://cam:8554/y").canSwitchToDetails)
+    }
+
+    @Test
+    fun savedValuesRestoreWithoutThePassword() {
+        val typed = details(password = "typed-pw").update(FormField.NAME, "Nursery")
+        assertFalse(typed.toSaved().any { it != null && "typed-pw" in it })
+        val back = CameraFormState().restored(typed.toSaved())
+        assertEquals(typed.copy(password = ""), back)
+
+        val urls = url("rtsp://h:554/x", "rtsp://other:8554/y").update(FormField.USER, "admin")
+        assertEquals(urls, CameraFormState().restored(urls.toSaved()))
+    }
+
+    @Test
+    fun keptPasswordComesFromTheInitialStateNotFromSavedValues() {
+        val config = CameraConfig("Nursery", "rtsp://192.168.1.20:554/stream1", null, "admin", "blob")
+        val initial = CameraFormState.fromCameraConfig(config) { "kept-pw" }
+        val saved = initial.update(FormField.MAIN_PATH, "/other").toSaved()
+        assertFalse(saved.any { it != null && ("kept-pw" in it || "blob" in it) })
+        val back = initial.restored(saved)
+        assertEquals("/other", back.mainPath)
+        assertEquals("kept-pw", back.keptPassword)
+        assertEquals("blob", back.keptEncryptedPassword)
+    }
+
+    @Test
+    fun textThatCouldHoldAPasswordIsNotSaved() {
+        val texts = listOf(
+            "rtsp://admin:s3cret@host/live",
+            "rtsp://admin:pa?s3cret@host/live",
+            // Not valid yet, as while typing.
+            "rtsp://admin:s3cret",
+        )
+        for (text in texts) {
+            val saved = url(text, text).toSaved()
+            assertFalse(saved.any { it != null && "s3cret" in it })
+            assertEquals("", CameraFormState().restored(saved).mainUrl)
+        }
+        val pasted = details(host = "admin:s3cret@host", mainPath = "rtsp://a:s3cret@h/x", subPath = "/a@b")
+        val saved = pasted.toSaved()
+        assertFalse(saved.any { it != null && "s3cret" in it })
+        assertEquals("/a@b", CameraFormState().restored(saved).subPath)
     }
 
     @Test

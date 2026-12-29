@@ -30,12 +30,12 @@ interface RtspConnection : Closeable {
 }
 
 /**
- * Sends one RTSP DESCRIBE to see whether a stream path exists (M3-T5b). Plain Kotlin.
+ * Sends one RTSP DESCRIBE to see whether a stream path exists. Plain Kotlin.
  * On 401 it retries once on the same connection with Digest (preferred) or Basic; when the camera
  * closed that connection, it reconnects once for the retry. A 401 or any other 4xx except 404 and
  * 454 after that retry is `Unauthorized`. Some cameras answer 454 for an unknown path.
- * The request URI never has user info. [log] gets only host:port, the path and the status code;
- * never the request, the Authorization header or the password.
+ * The request URI never has user info. [log] gets only the step and the status code; never the
+ * host, the path (some cameras put a password in it), the request or the Authorization header.
  */
 class RtspProbe(
     private val connect: (host: String, port: Int, timeoutMs: Int) -> RtspConnection = ::socketConnection,
@@ -45,7 +45,6 @@ class RtspProbe(
     fun describe(host: String, port: Int, path: String, user: String?, password: String?, timeoutMs: Int = 2000): ProbeResult {
         val p = if (path.startsWith("/")) path else "/$path"
         val uri = "rtsp://$host:$port$p"
-        val where = "$host:$port $p"
         return try {
             connect(host, port, timeoutMs).use { conn ->
                 var resp = exchange(conn, uri, 1, null)
@@ -53,7 +52,7 @@ class RtspProbe(
                 if (retried) {
                     val auth = authorization(resp, uri, user, password)
                     if (auth == null) {
-                        log("probe $where status=401 no usable auth")
+                        log("probe status=401 no usable auth")
                         return ProbeResult.Unauthorized
                     }
                     resp = try {
@@ -62,11 +61,11 @@ class RtspProbe(
                         throw e
                     } catch (e: IOException) {
                         // The camera closed the connection after the 401: send the authorized request on a new one.
-                        log("probe $where reconnect after 401")
+                        log("probe reconnect after 401")
                         connect(host, port, timeoutMs).use { exchange(it, uri, 2, auth) }
                     }
                 }
-                log("probe $where status=${resp.status}")
+                log("probe status=${resp.status}")
                 when (resp.status) {
                     200 -> ProbeResult.Found(videoCodecs(resp.body))
                     401 -> ProbeResult.Unauthorized
@@ -78,7 +77,7 @@ class RtspProbe(
             }
         } catch (e: IOException) {
             // Never log the exception message.
-            log("probe $where unreachable")
+            log("probe unreachable")
             ProbeResult.Unreachable
         }
     }

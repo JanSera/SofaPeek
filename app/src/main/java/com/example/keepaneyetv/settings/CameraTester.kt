@@ -16,6 +16,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import com.example.keepaneyetv.camera.CameraUrls
 import com.example.keepaneyetv.camera.RtspUrl
 import com.example.keepaneyetv.player.CameraError
 import com.example.keepaneyetv.player.PlayerConstants
@@ -40,10 +41,11 @@ data class TestResult(val main: StreamStatus, val sub: StreamStatus) {
 }
 
 /**
- * Test connection (M3-T5): plays the main stream, then the sub stream, each in its own temporary
+ * Test connection: plays the main stream, then the sub stream, each in its own temporary
  * ExoPlayer, until the first frame, an error or [TEST_TIMEOUT_MS]. While waiting, the status steps
  * every [MESSAGE_STEP_MS] (the preview text changes). Never two players at once; the player
- * is released after each result. Main thread only. Logs only `withoutUserInfo()` and the error code name.
+ * is released after each result. Main thread only. Logs only the stream
+ * label (main or sub) and the result, never the URL: a path can hold a password on some cameras.
  */
 @OptIn(UnstableApi::class)
 class CameraTester(private val context: Context) {
@@ -56,12 +58,12 @@ class CameraTester(private val context: Context) {
         val id = run
         val waiting = if (sub == null) StreamStatus.NotTested else StreamStatus.Waiting
         onResult(TestResult(StreamStatus.Testing(), waiting))
-        play(view, main, id, onStep = { onResult(TestResult(StreamStatus.Testing(it), waiting)) }) { m ->
+        play(view, main, CameraUrls.MAIN, id, onStep = { onResult(TestResult(StreamStatus.Testing(it), waiting)) }) { m ->
             if (m !is StreamStatus.Works || sub == null) {
                 onResult(TestResult(m, StreamStatus.NotTested))
             } else {
                 onResult(TestResult(m, StreamStatus.Testing()))
-                play(view, sub, id, onStep = { onResult(TestResult(m, StreamStatus.Testing(it))) }) { s ->
+                play(view, sub, CameraUrls.SUB, id, onStep = { onResult(TestResult(m, StreamStatus.Testing(it))) }) { s ->
                     onResult(TestResult(m, s))
                 }
             }
@@ -76,7 +78,14 @@ class CameraTester(private val context: Context) {
         player = null
     }
 
-    private fun play(view: TextureView, url: RtspUrl, id: Int, onStep: (Int) -> Unit, done: (StreamStatus) -> Unit) {
+    private fun play(
+        view: TextureView,
+        url: RtspUrl,
+        label: String,
+        id: Int,
+        onStep: (Int) -> Unit,
+        done: (StreamStatus) -> Unit,
+    ) {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 PlayerConstants.MIN_BUFFER_MS,
@@ -108,12 +117,12 @@ class CameraTester(private val context: Context) {
 
             override fun onRenderedFirstFrame() {
                 val f = exo.videoFormat
-                Log.i(TAG, "test works: ${url.withoutUserInfo()}")
+                Log.i(TAG, "test works: $label")
                 finish(StreamStatus.Works(f?.width ?: 0, f?.height ?: 0, codecName(f?.sampleMimeType)))
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                Log.w(TAG, "test failed: ${url.withoutUserInfo()} ${error.errorCodeName}")
+                Log.w(TAG, "test failed: $label ${error.errorCodeName}")
                 finish(StreamStatus.Failed(PlayerErrorMapper.map(error.errorCode, error.cause)))
             }
         })
@@ -121,11 +130,11 @@ class CameraTester(private val context: Context) {
             handler.postDelayed({ if (id == run && player === exo) onStep(step) }, step * MESSAGE_STEP_MS)
         }
         handler.postDelayed({
-            Log.w(TAG, "test timeout: ${url.withoutUserInfo()} videoTrack=$hasVideoTrack")
+            Log.w(TAG, "test timeout: $label videoTrack=$hasVideoTrack")
             finish(if (hasVideoTrack) StreamStatus.NoPicture else StreamStatus.Failed(CameraError.Unreachable))
         }, TEST_TIMEOUT_MS)
 
-        Log.i(TAG, "test start: ${url.withoutUserInfo()}")
+        Log.i(TAG, "test start: $label")
         exo.setMediaSource(
             RtspMediaSource.Factory()
                 .setForceUseRtpTcp(PlayerConstants.FORCE_RTP_TCP)
