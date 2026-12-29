@@ -2,7 +2,7 @@ package com.example.keepaneyetv.launch
 
 import com.example.keepaneyetv.camera.CameraConfig
 
-/** Where the launcher goes (plan 1.3). Plain Kotlin. */
+/** Where the launcher goes. Plain Kotlin. */
 enum class LaunchRoute {
     Onboarding,
     CameraForm,

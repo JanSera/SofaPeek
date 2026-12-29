@@ -17,7 +17,7 @@
     <string name="permission_ok">Permission OK</string>
     <string name="notification_channel_name">Camera overlay</string>
     <string name="notification_title">Camera overlay is running</string>
-    <!-- M2 -->
+    <!-- Overlay window -->
     <string name="overlay_camera_name_default">Camera</string>
     <string name="overlay_state_connecting">Connecting…</string>
     <string name="overlay_state_live">Live</string>
@@ -34,7 +34,7 @@
     <string name="overlay_event_sound">Sound detected</string>
     <string name="overlay_event_motion">Motion detected</string>
 
-    <!-- M3-T4 -->
+    <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="settings_section_camera">Camera</string>
     <string name="settings_section_window">Window</string>
@@ -103,7 +103,7 @@
     <string name="settings_desc_motion_sensitivity">Higher reacts to smaller movements.</string>
     <string name="settings_desc_language">Language of the app and the camera window.</string>
 
-    <!-- M3-T5 -->
+    <!-- Camera setup -->
     <string name="camera_form_title">Camera</string>
     <string name="camera_form_to_url">Enter a full RTSP URL instead</string>
     <string name="camera_form_to_details">Back to camera details</string>
@@ -167,7 +167,7 @@
     <string name="camera_form_no_picture">No picture after 30 s</string>
     <string name="camera_form_no_picture_hint">The camera answered but sent no picture. Try the sub stream, or a shorter keyframe interval in the camera\'s app.</string>
     <string name="camera_form_no_picture_row">No picture</string>
-    <!-- M3-T5b -->
+    <!-- Find cameras -->
     <string name="camera_find">Find</string>
     <string name="camera_find_title">Cameras on your network</string>
     <string name="camera_find_range">%1$s – %2$s</string>
@@ -185,9 +185,9 @@
     <string name="camera_find_paths_none">No common stream path answered. Look up the path in the camera’s manual.</string>
     <string name="camera_find_paths_refused">Can\'t sign in to the camera. Check the user name and password.</string>
     <string name="camera_find_codec_unknown">unknown codec</string>
-    <!-- M3-T6 -->
+    <!-- Onboarding, step 2 -->
     <string name="camera_form_step_label">Step 2 of 2</string>
-    <!-- M4-T3 -->
+    <!-- Quick menu -->
     <string name="quickmenu_title">Keep an Eye</string>
     <string name="quickmenu_monitoring">Monitoring · %1$s</string>
     <string name="quickmenu_corner">Corner</string>
@@ -196,6 +196,7 @@
     <string name="quickmenu_size_s" translatable="false">S</string>
     <string name="quickmenu_size_m" translatable="false">M</string>
     <string name="quickmenu_size_l" translatable="false">L</string>
+    <!-- Overlay footer captions -->
     <string name="overlay_caption_sound_motion">Watching sound &amp; motion</string>
     <string name="overlay_caption_sound">Watching sound</string>
     <string name="overlay_caption_motion">Watching motion</string>

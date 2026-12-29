@@ -1,5 +1,5 @@
 <resources>
-    <!-- Czech draft (M3-T7), for review by a native speaker. -->
+    <!-- Czech translation. Not yet reviewed by a native speaker. -->
     <string name="app_name">Keep an Eye TV</string>
     <string name="onboarding_step_label">Krok 1 ze 2</string>
     <string name="onboarding_title">Dovolte Keep an Eye zobrazovat se přes ostatní aplikace</string>
@@ -16,7 +16,7 @@
     <string name="permission_ok">Oprávnění je v pořádku</string>
     <string name="notification_channel_name">Okno kamery</string>
     <string name="notification_title">Okno kamery je spuštěné</string>
-    <!-- M2 -->
+    <!-- Overlay window -->
     <string name="overlay_camera_name_default">Kamera</string>
     <string name="overlay_state_connecting">Připojování…</string>
     <string name="overlay_state_live">Živě</string>
@@ -33,7 +33,7 @@
     <string name="overlay_event_sound">Zachycen zvuk</string>
     <string name="overlay_event_motion">Zachycen pohyb</string>
 
-    <!-- M3-T4 -->
+    <!-- Settings -->
     <string name="settings_title">Nastavení</string>
     <string name="settings_section_camera">Kamera</string>
     <string name="settings_section_window">Okno</string>
@@ -102,7 +102,7 @@
     <string name="settings_desc_motion_sensitivity">Vyšší reaguje i na menší pohyby.</string>
     <string name="settings_desc_language">Jazyk aplikace a okna kamery.</string>
 
-    <!-- M3-T5 -->
+    <!-- Camera setup -->
     <string name="camera_form_title">Kamera</string>
     <string name="camera_form_to_url">Zadat celou RTSP adresu</string>
     <string name="camera_form_to_details">Zpět k údajům kamery</string>
@@ -166,7 +166,7 @@
     <string name="camera_form_no_picture">Ani po 30 s žádný obraz</string>
     <string name="camera_form_no_picture_hint">Kamera odpověděla, ale neposlala žádný obraz. Zkuste vedlejší stream nebo kratší interval klíčových snímků v aplikaci kamery.</string>
     <string name="camera_form_no_picture_row">Žádný obraz</string>
-    <!-- M3-T5b -->
+    <!-- Find cameras -->
     <string name="camera_find">Najít</string>
     <string name="camera_find_title">Kamery ve vaší síti</string>
     <string name="camera_find_range">%1$s – %2$s</string>
@@ -184,14 +184,15 @@
     <string name="camera_find_paths_none">Žádná běžná cesta streamu neodpověděla. Najděte ji v návodu ke kameře.</string>
     <string name="camera_find_paths_refused">Ke kameře se nelze přihlásit. Zkontrolujte uživatelské jméno a heslo.</string>
     <string name="camera_find_codec_unknown">neznámý kodek</string>
-    <!-- M3-T6 -->
+    <!-- Onboarding, step 2 -->
     <string name="camera_form_step_label">Krok 2 ze 2</string>
-    <!-- M4-T3 -->
+    <!-- Quick menu -->
     <string name="quickmenu_title">Keep an Eye</string>
     <string name="quickmenu_monitoring">Sledování · %1$s</string>
     <string name="quickmenu_corner">Roh</string>
     <string name="quickmenu_stop">Ukončit sledování</string>
     <string name="quickmenu_hint">Zpět vás vrátí k filmu</string>
+    <!-- Overlay footer captions -->
     <string name="overlay_caption_sound_motion">Hlídám zvuk a pohyb</string>
     <string name="overlay_caption_sound">Hlídám zvuk</string>
     <string name="overlay_caption_motion">Hlídám pohyb</string>

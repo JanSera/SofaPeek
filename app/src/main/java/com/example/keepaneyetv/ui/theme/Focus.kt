@@ -23,11 +23,17 @@ import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import com.example.keepaneyetv.R
 
-// Spec section 3. Corner radius: 14 design px x 0.75, rounded.
+// Focus and selection styles. Corner radius: 14 design px x 0.75, rounded.
 private val KaeControlShape = RoundedCornerShape(10.5.dp)
-private val KaeSecondaryBorder = Color.White.copy(alpha = 0.16f)
+val KaeSecondaryBorder = Color.White.copy(alpha = 0.16f)
 
-/** Border of an unselected option card in the settings option sheet (UI_SPEC 4.8). */
+/** Idle border of the info panel on the permission screen. */
+val KaePanelBorder = Color.White.copy(alpha = 0.08f)
+
+/** Focus border for buttons that may be filled with the accent color. */
+val KaeFocusBorderLight = Color.White
+
+/** Border of an unselected option card in the settings option sheet. */
 val KaeOptionBorder = Color.White.copy(alpha = 0.12f)
 
 /** Draws focused / selected / selected+focused states. Makes the element focusable. */

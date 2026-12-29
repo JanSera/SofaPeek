@@ -61,7 +61,7 @@ fun Modifier.onSelectKey(onClick: () -> Unit): Modifier = onKeyEvent { event ->
 }
 
 /**
- * One list row (UI_SPEC 4.8). Shows a switch when [switchOn] is set, otherwise [value] and a chevron.
+ * One list row. Shows a switch when [switchOn] is set, otherwise [value] and a chevron.
  * [onFocused] is called when the row gains focus.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)

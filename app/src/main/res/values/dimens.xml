@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Overlay and focus dimensions. Design px x 0.75 = dp (docs/design/UI_SPEC.md section 1). -->
+<!-- Overlay and focus dimensions. Design px x 0.75 = dp. -->
 <resources>
     <dimen name="kae_overlay_radius">14dp</dimen>
     <dimen name="kae_overlay_stroke">0.75dp</dimen>

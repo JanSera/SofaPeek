@@ -245,7 +245,7 @@ fun pickerSpec(key: SettingKey, s: AppSettings): PickerSpec {
 }
 
 /**
- * Settings list with the right panel (UI_SPEC 4.8). [focusKey] is the row that has or last had focus;
+ * Settings list with the right panel. [focusKey] is the row that has or last had focus;
  * it gets focus when the screen starts and after the option sheet closes ([sheetOpen] turns false).
  */
 @OptIn(ExperimentalTvMaterial3Api::class)

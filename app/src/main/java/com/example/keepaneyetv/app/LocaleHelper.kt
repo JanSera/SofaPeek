@@ -8,7 +8,7 @@ import androidx.core.app.LocaleManagerCompat
 import androidx.core.os.LocaleListCompat
 import com.example.keepaneyetv.settings.AppLanguage
 
-/** Per-app language (plan M3 task 8). */
+/** Per-app language. */
 object LocaleHelper {
     /** Locales for [AppCompatDelegate.setApplicationLocales]. SYSTEM = empty list. */
     fun locales(language: AppLanguage): LocaleListCompat = when (language) {

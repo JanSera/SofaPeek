@@ -1,4 +1,4 @@
-// Mirror of res/values/colors.xml. Change both.
+// Colors that Views and XML themes also use are repeated in res/values/colors.xml. Keep the values equal.
 package com.example.keepaneyetv.ui.theme
 
 import androidx.compose.ui.graphics.Color

@@ -21,7 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
-/** Quick menu over the movie while the service runs (UI_SPEC 4.5). Back finishes it. */
+/** Quick menu over the movie while the service runs. Back finishes it. */
 class QuickMenuActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

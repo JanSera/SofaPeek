@@ -75,7 +75,7 @@ private val CardShape = RoundedCornerShape(18.dp)
 private val ItemHeight = 39.dp
 private val CardWidth = 360.dp
 
-/** Quick menu (UI_SPEC 4.5, board 5). Focus starts on the selected size. */
+/** Quick menu. Focus starts on the selected size. */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun QuickMenuScreen(
@@ -298,7 +298,7 @@ private fun RowScope.CornerButton(
     }
 }
 
-/** Spec section 3: focused 3 px accent border, selected 1 px accent on the selected fill. */
+/** Focused: thick accent border. Selected: thin accent border on the selected fill. */
 @Composable
 private fun MenuItem(
     modifier: Modifier,

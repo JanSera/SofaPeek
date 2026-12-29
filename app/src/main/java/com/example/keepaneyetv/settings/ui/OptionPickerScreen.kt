@@ -58,7 +58,7 @@ data class PickerOption(val label: String, val subtitle: String? = null, val war
 private val OptionShape = RoundedCornerShape(10.5.dp)
 
 /**
- * Option sheet (UI_SPEC 4.8, board 9): scrim over the list, sheet on the right edge.
+ * Option sheet: scrim over the list, sheet on the right edge.
  * Options are identified by their index in [options]. Focus starts on the current value
  * and stays inside the sheet: moves out of it are cancelled and the list rows cannot take focus while it is open.
  */
