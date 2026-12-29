@@ -59,12 +59,11 @@ class EventBadgeView(context: Context) : LinearLayout(context) {
         when (source) {
             TriggerSource.SOUND -> {
                 label.setText(R.string.overlay_event_sound)
-                icon.visibility = View.VISIBLE
+                icon.setImageResource(R.drawable.ic_speaker_waves)
             }
-            // No motion icon yet (M6 adds it).
             TriggerSource.MOTION -> {
                 label.setText(R.string.overlay_event_motion)
-                icon.visibility = View.GONE
+                icon.setImageResource(R.drawable.ic_motion)
             }
         }
         visibility = View.VISIBLE

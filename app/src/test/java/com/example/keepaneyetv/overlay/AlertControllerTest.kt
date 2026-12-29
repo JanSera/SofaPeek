@@ -109,4 +109,17 @@ class AlertControllerTest {
         assertTrue(c.tick(12_000))
         assertState(false, false, false)
     }
+
+    @Test
+    fun sourceThatStartedTheEventHoldsWhilePulsing() {
+        c.trigger(TriggerSource.SOUND, 1000)
+        c.trigger(TriggerSource.MOTION, 2000)
+        assertTrue(c.lastSource == TriggerSource.SOUND)
+        // The second trigger extended the pulse to 5000; still the first source.
+        c.trigger(TriggerSource.MOTION, 4900)
+        assertTrue(c.lastSource == TriggerSource.SOUND)
+        // The pulse ended at 7900; the next trigger starts a new event with its own source.
+        c.trigger(TriggerSource.MOTION, 8000)
+        assertTrue(c.lastSource == TriggerSource.MOTION)
+    }
 }

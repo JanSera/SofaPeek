@@ -60,8 +60,8 @@ class VuMeterView(context: Context) : View(context) {
 
     companion object {
         const val BARS = 10
-        const val VU_MIN_DBFS = -60f
-        const val VU_MAX_DBFS = -10f
+        const val VU_MIN_DBFS = -75f
+        const val VU_MAX_DBFS = -15f
 
         /** Linear map: [VU_MIN_DBFS] or lower gives 0 bars, [VU_MAX_DBFS] or higher gives [BARS]. */
         fun barsFor(dbfs: Float): Int {
