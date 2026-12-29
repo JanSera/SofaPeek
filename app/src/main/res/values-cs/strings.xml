@@ -1,11 +1,11 @@
 <resources>
     <!-- Czech translation. Not yet reviewed by a native speaker. -->
-    <string name="app_name">Keep an Eye TV</string>
+    <string name="app_name">SofaPeek</string>
     <string name="onboarding_step_label">Krok 1 ze 2</string>
-    <string name="onboarding_title">Dovolte Keep an Eye zobrazovat se přes ostatní aplikace</string>
+    <string name="onboarding_title">Dovolte SofaPeek zobrazovat se přes ostatní aplikace</string>
     <string name="onboarding_body">Okno s kamerou plave nad Netflixem, YouTube nebo televizním vysíláním. Android k tomu jednou potřebuje vaše svolení.</string>
     <string name="onboarding_step_1">1. Vyberte &lt;b>Otevřít nastavení&lt;/b>.</string>
-    <string name="onboarding_step_2">2. Najděte &lt;b>Keep an Eye&lt;/b> a zapněte &lt;b>Povolit zobrazení přes ostatní aplikace&lt;/b>.</string>
+    <string name="onboarding_step_2">2. Najděte &lt;b>SofaPeek&lt;/b> a zapněte &lt;b>Povolit zobrazení přes ostatní aplikace&lt;/b>.</string>
     <string name="onboarding_step_3">3. Tlačítkem Zpět se vraťte sem.</string>
     <string name="permission_open_settings">Otevřít nastavení</string>
     <string name="permission_check_again">Zkontrolovat znovu</string>
@@ -187,7 +187,7 @@
     <!-- Onboarding, step 2 -->
     <string name="camera_form_step_label">Krok 2 ze 2</string>
     <!-- Quick menu -->
-    <string name="quickmenu_title">Keep an Eye</string>
+    <string name="quickmenu_title">SofaPeek</string>
     <string name="quickmenu_monitoring">Sledování · %1$s</string>
     <string name="quickmenu_corner">Roh</string>
     <string name="quickmenu_stop">Ukončit sledování</string>

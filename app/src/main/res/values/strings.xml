@@ -1,10 +1,10 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name">Keep an Eye TV</string>
+    <string name="app_name">SofaPeek</string>
     <string name="onboarding_step_label">Step 1 of 2</string>
-    <string name="onboarding_title">Let Keep an Eye show over other apps</string>
+    <string name="onboarding_title">Let SofaPeek show over other apps</string>
     <string name="onboarding_body">The camera window floats on top of Netflix, YouTube or live TV. Android needs your permission for that once.</string>
     <string name="onboarding_step_1">1. Select &lt;b>Open settings&lt;/b>.</string>
-    <string name="onboarding_step_2">2. Find &lt;b>Keep an Eye&lt;/b> and turn on &lt;b>Allow display over other apps&lt;/b>.</string>
+    <string name="onboarding_step_2">2. Find &lt;b>SofaPeek&lt;/b> and turn on &lt;b>Allow display over other apps&lt;/b>.</string>
     <string name="onboarding_step_3">3. Press Back to return here.</string>
     <string name="permission_open_settings">Open settings</string>
     <string name="permission_check_again">Check again</string>
@@ -188,7 +188,7 @@
     <!-- Onboarding, step 2 -->
     <string name="camera_form_step_label">Step 2 of 2</string>
     <!-- Quick menu -->
-    <string name="quickmenu_title">Keep an Eye</string>
+    <string name="quickmenu_title">SofaPeek</string>
     <string name="quickmenu_monitoring">Monitoring · %1$s</string>
     <string name="quickmenu_corner">Corner</string>
     <string name="quickmenu_stop">Stop monitoring</string>

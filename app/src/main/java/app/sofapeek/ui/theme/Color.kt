@@ -1,0 +1,33 @@
+// Colors that Views and XML themes also use are repeated in res/values/colors.xml. Keep the values equal.
+package app.sofapeek.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+val PeekBg = Color(0xFF14171C)
+val PeekBgDeep = Color(0xFF0E1013)
+val PeekSurface = Color(0xFF1C2026)
+val PeekSurfaceMenu = Color(0xFF1A1E24)
+val PeekSurfaceControl = Color(0xFF242930)
+val PeekOverlayCard = Color(0xEB101216)
+val PeekOverlayPill = Color(0xBF101216)
+val PeekVideoPlaceholder = Color(0xFF2B3038)
+val PeekVideoOffline = Color(0xFF1F2329)
+val PeekStroke = Color(0x1AFFFFFF)
+val PeekStrokeStrong = Color(0x24FFFFFF)
+val PeekText = Color(0xFFF2F4F7)
+val PeekTextBody = Color(0xFFC9CED6)
+val PeekTextList = Color(0xFFE2E5EA)
+val PeekTextMuted = Color(0xFFB4BAC4)
+val PeekTextFaint = Color(0xFF8A929D)
+val PeekAccent = Color(0xFF7FD8C9)
+val PeekAccentSoft = Color(0xFFA8E8DD)
+val PeekOnAccent = Color(0xFF0E1A18)
+val PeekSelectedFill = Color(0xFF2E4A47)
+val PeekLive = Color(0xFF5FD39A)
+val PeekEvent = Color(0xFFF2B46D)
+val PeekOnEvent = Color(0xFF1A1408)
+val PeekOffline = Color(0xFFE9A06B)
+val PeekOfflineText = Color(0xFFF3C29F)
+val PeekWarnBg = Color(0xFF2A2620)
+val PeekWarnText = Color(0xFFF3D9C4)
+val PeekVuInactive = Color(0xFF3A414B)

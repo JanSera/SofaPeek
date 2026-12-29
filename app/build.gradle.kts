@@ -15,11 +15,11 @@ fun devProp(key: String): String =
     localProps.getProperty(key, "").replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
-    namespace = "com.example.keepaneyetv"
+    namespace = "app.sofapeek"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.example.keepaneyetv"
+        applicationId = "app.sofapeek"
         minSdk = 28
         targetSdk = 36
         versionCode = 1

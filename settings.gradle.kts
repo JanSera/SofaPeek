@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Keep an Eye TV"
+rootProject.name = "SofaPeek"
 include(":app")
  

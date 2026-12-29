@@ -1,4 +1,4 @@
-# Keep an Eye TV
+# SofaPeek
 
 See your camera in a small window over whatever is playing on your Android TV or Google TV, and get an alert when there is sound or motion.
 
@@ -35,7 +35,7 @@ There is no release yet. Build the app and install it with adb:
 On the first start the app asks for the "Display over other apps" permission. Some TVs have no settings screen for it. In that case grant it with adb:
 
 ```
-adb shell appops set com.example.keepaneyetv SYSTEM_ALERT_WINDOW allow
+adb shell appops set app.sofapeek SYSTEM_ALERT_WINDOW allow
 ```
 
 ## Good to know

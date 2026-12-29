@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Colors for Views and XML themes. The values match ui/theme/Color.kt; change both. -->
 <resources>
-    <color name="kae_bg_deep">#FF0E1013</color>
-    <color name="kae_overlay_card">#EB101216</color>
-    <color name="kae_overlay_pill">#BF101216</color>
-    <color name="kae_video_placeholder">#FF2B3038</color>
-    <color name="kae_video_offline">#FF1F2329</color>
-    <color name="kae_stroke">#1AFFFFFF</color>
-    <color name="kae_stroke_strong">#24FFFFFF</color>
-    <color name="kae_text">#FFF2F4F7</color>
-    <color name="kae_text_muted">#FFB4BAC4</color>
-    <color name="kae_accent">#FF7FD8C9</color>
-    <color name="kae_live">#FF5FD39A</color>
-    <color name="kae_event">#FFF2B46D</color>
-    <color name="kae_on_event">#FF1A1408</color>
-    <color name="kae_offline">#FFE9A06B</color>
-    <color name="kae_vu_inactive">#FF3A414B</color>
+    <color name="peek_bg_deep">#FF0E1013</color>
+    <color name="peek_overlay_card">#EB101216</color>
+    <color name="peek_overlay_pill">#BF101216</color>
+    <color name="peek_video_placeholder">#FF2B3038</color>
+    <color name="peek_video_offline">#FF1F2329</color>
+    <color name="peek_stroke">#1AFFFFFF</color>
+    <color name="peek_stroke_strong">#24FFFFFF</color>
+    <color name="peek_text">#FFF2F4F7</color>
+    <color name="peek_text_muted">#FFB4BAC4</color>
+    <color name="peek_accent">#FF7FD8C9</color>
+    <color name="peek_live">#FF5FD39A</color>
+    <color name="peek_event">#FFF2B46D</color>
+    <color name="peek_on_event">#FF1A1408</color>
+    <color name="peek_offline">#FFE9A06B</color>
+    <color name="peek_vu_inactive">#FF3A414B</color>
 </resources>

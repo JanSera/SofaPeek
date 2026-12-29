@@ -1,10 +1,10 @@
 <resources>
 
-    <style name="Theme.KeepAnEyeTV" parent="Theme.AppCompat.DayNight.NoActionBar" />
+    <style name="Theme.SofaPeek" parent="Theme.AppCompat.DayNight.NoActionBar" />
 
     <!-- Opaque on purpose: a translucent window over the Google TV home screen waits 5 s for the home to redraw. -->
-    <style name="Theme.KeepAnEyeTV.QuickMenu" parent="Theme.KeepAnEyeTV">
-        <item name="android:windowBackground">@color/kae_bg_deep</item>
+    <style name="Theme.SofaPeek.QuickMenu" parent="Theme.SofaPeek">
+        <item name="android:windowBackground">@color/peek_bg_deep</item>
         <item name="android:windowNoTitle">true</item>
     </style>
 </resources>
