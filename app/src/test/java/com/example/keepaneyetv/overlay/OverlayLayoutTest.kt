@@ -77,11 +77,39 @@ class OverlayLayoutTest {
         }
     }
 
+    private fun fit(videoW: Int, videoH: Int, ratio: Float = 1f) = OverlayLayout.fitVideo(480, 270, videoW, videoH, ratio)
+
+    private val full = PxRect(0, 0, 480, 270)
+
     @Test
-    fun dotFourCorners() {
-        assertEquals(PxRect(96, 54, 156, 114), OverlayLayout.dotRect(1920, 1080, 2f, TOP_LEFT))
-        assertEquals(PxRect(1764, 54, 1824, 114), OverlayLayout.dotRect(1920, 1080, 2f, TOP_RIGHT))
-        assertEquals(PxRect(96, 966, 156, 1026), OverlayLayout.dotRect(1920, 1080, 2f, BOTTOM_LEFT))
-        assertEquals(PxRect(1764, 966, 1824, 1026), OverlayLayout.dotRect(1920, 1080, 2f, BOTTOM_RIGHT))
+    fun sixteenByNineFillsTheFrame() {
+        assertEquals(full, fit(1920, 1080))
+        assertEquals(full, fit(640, 360))
+        // A frame height rounded down to whole pixels leaves no 1 px bars.
+        assertEquals(PxRect(0, 0, 478, 268), OverlayLayout.fitVideo(478, 268, 1920, 1080, 1f))
+    }
+
+    @Test
+    fun fourByThreeIsPillarboxed() = assertEquals(PxRect(60, 0, 420, 270), fit(640, 480))
+
+    @Test
+    fun portraitIsPillarboxed() = assertEquals(PxRect(164, 0, 316, 270), fit(1080, 1920))
+
+    @Test
+    fun widerThanFrameIsLetterboxed() = assertEquals(PxRect(0, 67, 480, 202), fit(1280, 360))
+
+    @Test
+    fun pixelRatioIsApplied() {
+        // Anamorphic 16:9 and the same pixels with square pixels (11:9).
+        assertEquals(full, fit(704, 576, 16f / 11f))
+        assertEquals(PxRect(75, 0, 405, 270), fit(704, 576))
+    }
+
+    @Test
+    fun unknownSizeFillsTheFrame() {
+        assertEquals(full, fit(0, 0))
+        assertEquals(full, fit(640, 0))
+        assertEquals(full, fit(0, 480))
+        assertEquals(full, fit(640, 480, 0f))
     }
 }

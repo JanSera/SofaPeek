@@ -13,7 +13,7 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.player.ConnectionState
 
-/** Status pill: dot + camera name + state text (UI_SPEC 4.1, 4.4). */
+/** Status pill: dot + camera name + state text. */
 class StatusBadgeView(context: Context, cameraName: String) : LinearLayout(context) {
     private val pillShape = GradientDrawable()
     private val dot = View(context)

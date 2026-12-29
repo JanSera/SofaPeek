@@ -11,7 +11,7 @@ import androidx.core.content.ContextCompat
 import com.example.keepaneyetv.R
 
 /**
- * Event border (UI_SPEC 4.2). This view is as large as the card plus a transparent margin of
+ * Event border. This view is as large as the card plus a transparent margin of
  * kae_event_ring_max on every side. The card sits in that margin; the ring is drawn in the margin.
  * Draws nothing while inactive.
  */

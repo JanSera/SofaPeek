@@ -1,5 +1,6 @@
 package com.example.keepaneyetv.overlay
 
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class OverlayCorner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
@@ -12,8 +13,10 @@ data class PxRect(val left: Int, val top: Int, val right: Int, val bottom: Int) 
 }
 
 object OverlayLayout {
+    private const val ASPECT_TOLERANCE = 0.01f
+
     /**
-     * Video area of the overlay. The window's footer grows away from the corner (board M4-a),
+     * Video area of the overlay. The window's footer grows away from the corner,
      * so callers use the rect size plus the corner margins, not the rect top for bottom corners.
      */
     fun videoRect(
@@ -33,9 +36,23 @@ object OverlayLayout {
         return place(screenW, screenH, density, corner, w, h)
     }
 
-    fun dotRect(screenW: Int, screenH: Int, density: Float, corner: OverlayCorner): PxRect {
-        val s = (OverlayConstants.DOT_SIZE_DP * density).roundToInt()
-        return place(screenW, screenH, density, corner, s, s)
+    /**
+     * Area of the picture inside a [frameW] x [frameH] frame: its own aspect ratio, centered. The whole frame
+     * when the video size is unknown or the ratios differ by under 1% (rounding, not worth a 1 px bar).
+     */
+    fun fitVideo(frameW: Int, frameH: Int, videoW: Int, videoH: Int, pixelWidthHeightRatio: Float): PxRect {
+        var w = frameW
+        var h = frameH
+        if (videoW > 0 && videoH > 0 && pixelWidthHeightRatio > 0f) {
+            val video = videoW * pixelWidthHeightRatio / videoH
+            val frame = frameW.toFloat() / frameH
+            if (abs(video / frame - 1f) >= ASPECT_TOLERANCE) {
+                if (video > frame) h = (frameW / video).roundToInt() else w = (frameH * video).roundToInt()
+            }
+        }
+        val left = (frameW - w) / 2
+        val top = (frameH - h) / 2
+        return PxRect(left, top, left + w, top + h)
     }
 
     private fun place(

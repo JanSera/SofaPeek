@@ -11,7 +11,7 @@ import androidx.core.content.ContextCompat
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.player.ConnectionState
 
-/** Dot mode circle with the eye icon (UI_SPEC 4.3). The eye color follows the connection state. */
+/** Dot mode circle with the eye icon. The eye color follows the connection state. */
 class DotView(context: Context) : FrameLayout(context) {
     private val eye = ImageView(context).apply { setImageResource(R.drawable.ic_eye) }
 

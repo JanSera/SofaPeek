@@ -13,7 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import com.example.keepaneyetv.R
 
-/** Event pill at the top-right of the video (UI_SPEC 4.2). Hidden until [show] gets a source. */
+/** Event pill at the top-right of the video. Hidden until [show] gets a source. */
 class EventBadgeView(context: Context) : LinearLayout(context) {
     private val pillShape = GradientDrawable().apply {
         setColor(ContextCompat.getColor(context, R.color.kae_event))

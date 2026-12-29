@@ -17,7 +17,7 @@ import com.example.keepaneyetv.R
 import com.example.keepaneyetv.player.CameraError
 import com.example.keepaneyetv.player.ConnectionState
 
-/** Offline cover for the video area: icon, error title, reconnect countdown (UI_SPEC 4.4). */
+/** Offline cover for the video area: icon, error title, reconnect countdown. */
 class OfflineView(context: Context, cameraName: String) : LinearLayout(context) {
     private val icon = ImageView(context)
     private val name = TextView(context)
@@ -74,7 +74,7 @@ class OfflineView(context: Context, cameraName: String) : LinearLayout(context) 
         addView(countdown, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
     }
 
-    /** The wifi-off icon is hidden at size S (UI_SPEC 4.4). */
+    /** The wifi-off icon is hidden at size S. */
     fun showIcon(show: Boolean) {
         icon.visibility = if (show) View.VISIBLE else View.GONE
     }

@@ -24,22 +24,15 @@ import com.example.keepaneyetv.app.App
 import com.example.keepaneyetv.app.LocaleHelper
 import com.example.keepaneyetv.camera.CameraConfig
 import com.example.keepaneyetv.camera.CameraUrls
-import com.example.keepaneyetv.camera.RtspUrl
-import com.example.keepaneyetv.camera.RtspUrlResult
 import com.example.keepaneyetv.detection.DetectionConstants
 import com.example.keepaneyetv.detection.FrameSampler
-import com.example.keepaneyetv.detection.MotionParams
-import com.example.keepaneyetv.detection.SoundDetector
-import com.example.keepaneyetv.detection.SoundParams
 import com.example.keepaneyetv.player.CameraPlayer
 import com.example.keepaneyetv.player.ConnectionState
 import com.example.keepaneyetv.player.PlayerConstants
 import com.example.keepaneyetv.settings.AppLanguage
 import com.example.keepaneyetv.settings.AppSettings
-import com.example.keepaneyetv.settings.AudioMode
 import com.example.keepaneyetv.settings.Corner
 import com.example.keepaneyetv.settings.HideMode
-import com.example.keepaneyetv.settings.Sensitivity
 import com.example.keepaneyetv.settings.StreamQuality
 import com.example.keepaneyetv.settings.WindowSize
 import kotlinx.coroutines.CoroutineScope
@@ -47,8 +40,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
-import java.util.Locale
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 class OverlayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -73,75 +68,60 @@ class OverlayService : Service() {
     private var showStatus = true
     private var showMeter = true
     private val handler = Handler(Looper.getMainLooper())
-    private var shrinkPending = false
-    private val shrink = Runnable {
-        shrinkPending = false
-        // An event that started meanwhile keeps the window open; its end collapses it.
-        if (!alert.expanded) window?.collapse()
-    }
 
-    // Sound detection and alert (M5). All on the main thread.
-    private val alert = AlertController()
-    private var soundDetector: SoundDetector? = null
-    private var soundParams = DetectionConstants.SOUND_MEDIUM
-    private var soundOn = true
-    private var motionOn = true
-    private var motionParams = DetectionConstants.MOTION_MEDIUM
+    // Sound and motion detection and the alert. All on the main thread.
+    private val detection = DetectionLoop(
+        SystemClock::elapsedRealtime,
+        object : DetectionLoop.Output {
+            override fun setEvent(source: TriggerSource?) {
+                window?.setEvent(source)
+            }
+
+            override fun setAudioCaption(on: Boolean) {
+                window?.setAudioCaption(on)
+            }
+
+            override fun setVolume(on: Boolean) {
+                player?.volume = if (on) 1f else 0f
+            }
+
+            override fun expandDot() {
+                window?.expand()
+            }
+
+            override fun collapseDot() {
+                window?.collapse()
+            }
+        },
+    ) { Log.i(TAG, it) }
     private var frameSampler: FrameSampler? = null
-    private var lastMotionLogMs = 0L
-    private var audioMode = AudioMode.ON_EVENT
-    private var playing = false
-    private var audioIsOn = false
-    private var seenPulsing = false
-    private var seenAudio = false
-    private var seenExpanded = false
-    private var seenSource: TriggerSource? = null
     private val detectionTick = object : Runnable {
         override fun run() {
             val overlay = window ?: return
-            val now = SystemClock.elapsedRealtime()
             val level = player?.soundLevelDbfs ?: DetectionConstants.SOUND_FLOOR_DBFS
             overlay.setSoundLevel(level)
-            overlay.setDebugLevel(level, soundParams.thresholdDbfs, frameSampler?.lastChangedRatio ?: 0f)
-            if (playing && soundOn) {
-                val detector = soundDetector ?: SoundDetector(soundParams).also { soundDetector = it }
-                if (detector.onLevel(level, now)) {
-                    Log.i(TAG, "sound trigger dbfs=${"%.1f".format(Locale.ROOT, level)}")
-                    alert.trigger(TriggerSource.SOUND, now)
-                }
-            } else {
-                soundDetector = null
-            }
-            updateMotion(overlay, now)
-            alert.tick(now)
-            applyAlert(overlay)
+            overlay.setDebugLevel(level, detection.soundThresholdDbfs, frameSampler?.lastChangedRatio ?: 0f)
+            updateMotion(overlay, SystemClock.elapsedRealtime())
+            detection.tick(level)
             if (window != null && !stopping) handler.postDelayed(this, DETECTION_TICK_MS)
         }
     }
 
-    // Samples only while playing with motion detection on. A new sampler starts with a new reference frame.
+    // A new sampler starts with a new reference frame.
     private fun updateMotion(overlay: OverlayWindow, now: Long) {
-        if (!(playing && motionOn)) {
+        if (!detection.motionActive) {
             frameSampler?.let {
                 it.close()
                 frameSampler = null
-                Log.i(TAG, "motion sampling off playing=$playing motionOn=$motionOn")
+                Log.i(TAG, "motion sampling off playing=${detection.playing} motionOn=${detection.motionOn}")
             }
             return
         }
-        val sampler = frameSampler ?: FrameSampler(overlay.textureView, scope, motionParams) { ratio ->
-            // A worker can finish after Offline or after motion was turned off, before the next tick closes the sampler.
-            if (!playing || !motionOn) return@FrameSampler
-            val at = SystemClock.elapsedRealtime()
-            if (at - lastMotionLogMs >= MOTION_LOG_INTERVAL_MS) {
-                lastMotionLogMs = at
-                Log.i(TAG, "motion trigger ratio=${"%.3f".format(Locale.ROOT, ratio)}")
+        val sampler = frameSampler
+            ?: FrameSampler(overlay.textureView, scope, detection.motionParams, detection::onMotion).also {
+                frameSampler = it
+                Log.i(TAG, "motion sampling on")
             }
-            alert.trigger(TriggerSource.MOTION, at)
-        }.also {
-            frameSampler = it
-            Log.i(TAG, "motion sampling on")
-        }
         sampler.sample(now)
     }
 
@@ -226,7 +206,14 @@ class OverlayService : Service() {
                 else -> null
             }
             settingsJob = scope.launch {
-                (application as App).container.settingsRepository.flow.collect(::applySettings)
+                (application as App).container.settingsRepository.flow
+                    .catch { e ->
+                        if (e !is IOException) throw e
+                        // Never log the message.
+                        Log.w(TAG, "settings read failed: io error")
+                        stopOnce("settings unreadable")
+                    }
+                    .collect(::applySettings)
             }
         }
         return START_NOT_STICKY
@@ -234,9 +221,11 @@ class OverlayService : Service() {
 
     /**
      * Applies the settings the overlay uses now: camera and stream quality, language and name, corner, size,
-     * element toggles and hide mode. Audio and detection come in M5-M6.
+     * element toggles, hide mode, detection and audio. The flow is collected one value at a time, so a slow
+     * password decryption never lets an older value overwrite a newer one.
      */
-    private fun applySettings(settings: AppSettings) {
+    private suspend fun applySettings(settings: AppSettings) {
+        if (stopping) return
         val camera = settings.cameras.firstOrNull() ?: return stopOnce("no camera saved")
         val newQuality = qualityOverride ?: settings.streamQuality
         val newStreamCamera = camera.copy(name = "")
@@ -246,14 +235,15 @@ class OverlayService : Service() {
             current
         } else {
             val decrypt = (application as App).container.passwordCipher::decrypt
-            when (val result = CameraUrls.build(camera, newQuality, decrypt)) {
+            // KeyStore calls stay off the main thread. A stop cancels this job, so nothing is applied after it.
+            when (val result = withContext(Dispatchers.Default) { CameraUrls.build(camera, newQuality, decrypt) }) {
                 CameraUrls.PasswordUnreadable -> return stopOnce("saved password unreadable")
                 CameraUrls.InvalidUrl -> return stopOnce("saved camera URL invalid")
                 is CameraUrls.Urls -> result
             }
         }
         streamCamera = newStreamCamera
-        // The overlay text follows the app language on every API level (plan M3 pitfall "Locale in the Service").
+        // A service context does not follow the app language on every API level, so it is wrapped here.
         val ui = LocaleHelper.wrap(this, settings.language)
         val name = camera.name.ifBlank { ui.getString(R.string.overlay_camera_name_default) }
         val textsReason = when {
@@ -282,18 +272,10 @@ class OverlayService : Service() {
         val elementsChanged = settings.showCameraName != showName ||
             settings.showConnectionStatus != showStatus || settings.showSoundMeter != showMeter
         val newDot = settings.hideMode == HideMode.DOT
-        val newParams = soundParamsFor(settings.soundSensitivity)
-        if (newParams != soundParams) soundDetector = null
-        soundParams = newParams
-        val newMotionParams = motionParamsFor(settings.motionSensitivity)
-        if (newMotionParams != motionParams) {
+        if (detection.configure(settings)) {
             frameSampler?.close()
             frameSampler = null
         }
-        motionParams = newMotionParams
-        soundOn = settings.soundDetection
-        motionOn = settings.motionDetection
-        audioMode = settings.audioMode
         val dotChanged = newDot != dot
         corner = newCorner
         size = newSize
@@ -313,44 +295,36 @@ class OverlayService : Service() {
         if (started) {
             if (layoutChanged) window?.applyLayout(corner, size)
             if (elementsChanged) window?.applyElements(showName, showStatus, showMeter)
-            if (dotChanged) applyDot(dot)
-            window?.setWatching(soundOn, motionOn)
-            applyVolume()
+            if (dotChanged) detection.setDot(dot)
+            window?.setWatching(detection.soundOn, detection.motionOn)
+            detection.applyVolume()
         }
     }
 
     private fun switchPlayer(newUrls: CameraUrls.Urls, reason: String) {
         val overlay = window ?: return
-        Log.i(
-            TAG,
-            "switch reason=$reason stream=${newUrls.primaryLabel} " +
-                "url=${forLog(newUrls.primary)} fallback=${newUrls.fallback?.let(::forLog)}",
-        )
-        // One player at a time: release the old decoder before the new player starts (plan M2 pitfalls).
+        Log.i(TAG, "switch reason=$reason ${streamForLog(newUrls)}")
+        // One player at a time: release the old decoder before the new player starts.
         stateJob?.cancel()
         player?.release()
         player = null
-        playing = false
+        detection.onState(ConnectionState.Connecting)
         startPlayer(overlay, newUrls)
     }
 
     private fun startPlayback(newUrls: CameraUrls.Urls, ui: Context, name: String) {
-        Log.i(
-            TAG,
-            "start transport=${if (forceTcp) "TCP" else "UDP"} stream=${newUrls.primaryLabel} " +
-                "url=${forLog(newUrls.primary)} fallback=${newUrls.fallback?.let(::forLog)}",
-        )
+        Log.i(TAG, "start ${streamForLog(newUrls)}")
         if (stopping) return
         val overlay = OverlayWindow(ui, name)
         overlay.applyLayout(corner, size)
         overlay.applyElements(showName, showStatus, showMeter)
-        overlay.setWatching(soundOn, motionOn)
+        overlay.setWatching(detection.soundOn, detection.motionOn)
         overlay.onWindowRefused = { stopOnce("overlay window refused") }
         if (!overlay.show()) return
         window = overlay
-        if (dot) applyDot(true)
+        if (dot) detection.setDot(true)
         startPlayer(overlay, newUrls)
-        applyVolume()
+        detection.applyVolume()
         handler.removeCallbacks(detectionTick)
         handler.post(detectionTick)
     }
@@ -366,109 +340,29 @@ class OverlayService : Service() {
             newUrls.primaryLabel,
             newUrls.fallbackLabel.orEmpty(),
         )
+        cam.onVideoSize = overlay::setVideoSize
         stateJob = scope.launch {
             cam.state.collect { state ->
-                playing = state == ConnectionState.Playing
-                if (playing) frameSampler?.reset()
+                if (state == ConnectionState.Playing) frameSampler?.reset()
                 overlay.render(state)
                 when (state) {
                     ConnectionState.Connecting -> Log.i(TAG, "state=Connecting")
                     ConnectionState.Playing -> Log.i(TAG, "state=Playing")
-                    is ConnectionState.Offline -> {
+                    is ConnectionState.Offline ->
                         Log.i(TAG, "state=Offline error=${state.error} attempt=${state.attempt}")
-                        // The alert ends when the camera goes offline; applyAlert applies the outputs.
-                        if (alert.clear()) {
-                            Log.i(TAG, "alert cleared reason=offline")
-                            applyAlert(overlay)
-                        }
-                    }
                 }
+                detection.onState(state)
             }
         }
         // The volume of the current mode, so a new player is not muted when audio is on.
-        cam.volume = if (audioIsOn) 1f else 0f
+        cam.volume = if (detection.audioIsOn) 1f else 0f
         cam.start()
         player = cam
     }
 
-    private fun forLog(url: String): String =
-        (RtspUrl.parse(url) as? RtspUrlResult.Ok)?.url?.withoutUserInfo() ?: "invalid"
-
-    // true: collapse to the dot after DOT_SHRINK_DELAY_MS (not during an event: its end collapses). false: cancel a
-    // pending shrink and expand.
-    private fun applyDot(wantDot: Boolean) {
-        val overlay = window ?: return
-        cancelShrink()
-        if (wantDot) {
-            if (!overlay.isCollapsed && !alert.expanded) {
-                shrinkPending = true
-                handler.postDelayed(shrink, OverlayConstants.DOT_SHRINK_DELAY_MS)
-            }
-        } else {
-            overlay.expand()
-        }
-    }
-
-    private fun cancelShrink() {
-        handler.removeCallbacks(shrink)
-        shrinkPending = false
-    }
-
-    private fun soundParamsFor(sensitivity: Sensitivity): SoundParams = when (sensitivity) {
-        Sensitivity.LOW -> DetectionConstants.SOUND_LOW
-        Sensitivity.MEDIUM -> DetectionConstants.SOUND_MEDIUM
-        Sensitivity.HIGH -> DetectionConstants.SOUND_HIGH
-    }
-
-    private fun motionParamsFor(sensitivity: Sensitivity): MotionParams = when (sensitivity) {
-        Sensitivity.LOW -> DetectionConstants.MOTION_LOW
-        Sensitivity.MEDIUM -> DetectionConstants.MOTION_MEDIUM
-        Sensitivity.HIGH -> DetectionConstants.MOTION_HIGH
-    }
-
-    // Reacts to changes of the alert outputs only. Called every tick; does nothing when nothing changed.
-    private fun applyAlert(overlay: OverlayWindow) {
-        val source = if (alert.pulsing) alert.lastSource else null
-        if (alert.pulsing != seenPulsing || source != seenSource) {
-            seenPulsing = alert.pulsing
-            seenSource = source
-            overlay.setEvent(source)
-        }
-        if (alert.audioOn != seenAudio) {
-            seenAudio = alert.audioOn
-            applyVolume()
-        }
-        if (alert.expanded != seenExpanded) {
-            seenExpanded = alert.expanded
-            if (dot) {
-                if (alert.expanded) {
-                    if (overlay.isCollapsed || shrinkPending) {
-                        cancelShrink()
-                        overlay.expand()
-                        Log.i(TAG, "dot expand event")
-                    }
-                } else {
-                    cancelShrink()
-                    overlay.collapse()
-                    Log.i(TAG, "dot collapse")
-                }
-            }
-        }
-    }
-
-    // Volume only, never audio focus. MUTED 0, ON 1, ON_EVENT 1 while the event audio hold lasts.
-    private fun applyVolume() {
-        val on = when (audioMode) {
-            AudioMode.MUTED -> false
-            AudioMode.ON -> true
-            AudioMode.ON_EVENT -> alert.audioOn
-        }
-        window?.setAudioCaption(audioMode == AudioMode.ON_EVENT && alert.audioOn)
-        if (on == audioIsOn) return
-        audioIsOn = on
-        player?.volume = if (on) 1f else 0f
-        Log.i(TAG, "audio ${if (on) "on" else "off"} reason=${if (audioMode == AudioMode.ON_EVENT) "event" else "mode"}")
-    }
+    // Never host, path or URL: some cameras put a password in the path.
+    private fun streamForLog(urls: CameraUrls.Urls): String =
+        "stream=${urls.primaryLabel} fallback=${urls.fallbackLabel ?: "none"} transport=${if (forceTcp) "TCP" else "UDP"}"
 
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, App.CHANNEL_ID)
@@ -481,7 +375,6 @@ class OverlayService : Service() {
         handler.removeCallbacks(detectionTick)
         frameSampler?.close()
         frameSampler = null
-        cancelShrink()
         settingsJob?.cancel()
         settingsJob = null
         stateJob?.cancel()
@@ -515,7 +408,6 @@ class OverlayService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val PERMISSION_RECHECK_MS = 500L
         private const val DETECTION_TICK_MS = 50L
-        private const val MOTION_LOG_INTERVAL_MS = 1000L
         private const val TAG = PlayerConstants.LOG_TAG
 
         @Volatile
