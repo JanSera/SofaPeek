@@ -2,6 +2,7 @@ package com.example.keepaneyetv.detection
 
 import android.graphics.Bitmap
 import android.view.TextureView
+import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -19,11 +20,7 @@ class FrameSampler(
     private val onMotion: (ratio: Float) -> Unit,
 ) {
     private val detector = MotionDetector(params)
-    private val bitmap = Bitmap.createBitmap(
-        DetectionConstants.MOTION_FRAME_WIDTH,
-        DetectionConstants.MOTION_FRAME_HEIGHT,
-        Bitmap.Config.ARGB_8888,
-    )
+    private val bitmap = createBitmap(DetectionConstants.MOTION_FRAME_WIDTH, DetectionConstants.MOTION_FRAME_HEIGHT)
     private val pixels = IntArray(DetectionConstants.MOTION_FRAME_WIDTH * DetectionConstants.MOTION_FRAME_HEIGHT)
     private val luma = ByteArray(pixels.size)
     private var busy = false

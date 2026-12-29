@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Keep an Eye TV</string>
     <string name="onboarding_step_label">Step 1 of 2</string>
     <string name="onboarding_title">Let Keep an Eye show over other apps</string>
@@ -125,7 +125,7 @@
     <string name="camera_form_reenter_password">Please re-enter the camera password</string>
     <string name="camera_form_error_not_rtsp">Use an rtsp:// address</string>
     <string name="camera_form_error_missing_host">Enter the camera address</string>
-    <string name="camera_form_error_bad_port">Port must be 1-65535</string>
+    <string name="camera_form_error_bad_port">Port must be 1–65535</string>
     <string name="camera_form_error_malformed">Check the address</string>
     <string name="camera_form_test">Test connection</string>
     <string name="camera_form_save">Save</string>
@@ -174,7 +174,7 @@
     <string name="camera_find_desc">Devices in %1$s that answer on an RTSP port.</string>
     <string name="camera_find_searching">Searching %1$s…</string>
     <string name="camera_find_port">Port %1$d</string>
-    <string name="camera_find_done">Search done · %1$d found</string>
+    <string name="camera_find_done" tools:ignore="PluralsCandidate">Search done · %1$d found</string>
     <string name="camera_find_none">No cameras answered on port 554 or 8554.</string>
     <string name="camera_find_again">Search again</string>
     <string name="camera_find_hint">Not listed? Press Back and type the IP address from the camera\'s app.</string>

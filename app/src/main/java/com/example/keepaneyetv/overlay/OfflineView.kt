@@ -1,5 +1,6 @@
 package com.example.keepaneyetv.overlay
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -17,7 +18,8 @@ import com.example.keepaneyetv.R
 import com.example.keepaneyetv.player.CameraError
 import com.example.keepaneyetv.player.ConnectionState
 
-/** Offline cover for the video area: icon, error title, reconnect countdown. */
+/** Offline cover for the video area: icon, error title, reconnect countdown. Created in code only. */
+@SuppressLint("ViewConstructor")
 class OfflineView(context: Context, cameraName: String) : LinearLayout(context) {
     private val icon = ImageView(context)
     private val name = TextView(context)

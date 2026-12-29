@@ -52,6 +52,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    lint {
+        // A higher targetSdk changes how the system treats the app and needs its own test round.
+        disable += "OldTargetApi"
+    }
     buildFeatures {
         compose = true
         buildConfig = true

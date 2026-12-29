@@ -1,5 +1,6 @@
 package com.example.keepaneyetv.overlay
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -13,7 +14,8 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.keepaneyetv.R
 import com.example.keepaneyetv.player.ConnectionState
 
-/** Status pill: dot + camera name + state text. */
+/** Status pill: dot + camera name + state text. Created in code only. */
+@SuppressLint("ViewConstructor")
 class StatusBadgeView(context: Context, cameraName: String) : LinearLayout(context) {
     private val pillShape = GradientDrawable()
     private val dot = View(context)

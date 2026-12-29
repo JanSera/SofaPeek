@@ -1,5 +1,6 @@
 package com.example.keepaneyetv.overlay
 
+import android.annotation.SuppressLint
 import android.app.AppOpsManager
 import android.app.Notification
 import android.app.Service
@@ -180,6 +181,8 @@ class OverlayService : Service() {
         stopSelf()
     }
 
+    // ServiceCompat ignores the service type before API 29.
+    @SuppressLint("InlinedApi")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             if (!stopping) {

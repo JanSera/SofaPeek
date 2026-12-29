@@ -1,5 +1,6 @@
 package com.example.keepaneyetv.overlay
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.PixelFormat
@@ -237,7 +238,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
 
     private fun eventBadgeParams() =
         FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.TOP or Gravity.RIGHT
+            gravity = Gravity.TOP or Gravity.END
             val inset = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_pill_inset)
             setMargins(inset, inset, inset, inset)
         }
@@ -248,7 +249,7 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         val width = Math.ceil(view.paint.measureText(ui.getString(R.string.overlay_debug_level, -96, -36, 100f)).toDouble()).toInt()
         val height = view.paint.getFontMetricsInt(null)
         return FrameLayout.LayoutParams(width, height).apply {
-            gravity = Gravity.BOTTOM or Gravity.RIGHT
+            gravity = Gravity.BOTTOM or Gravity.END
             val inset = context.resources.getDimensionPixelSize(R.dimen.kae_overlay_pill_inset)
             setMargins(inset, inset, inset, inset)
         }
@@ -516,6 +517,8 @@ class OverlayWindow(private val context: Context, cameraName: String) {
         footer.layoutParams = LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
+    // The user picks a screen corner, so left and right do not follow the text direction.
+    @SuppressLint("RtlHardcoded")
     private fun applyGravity() {
         val metrics = context.resources.displayMetrics
         params.gravity = when (corner) {

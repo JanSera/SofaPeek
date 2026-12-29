@@ -33,7 +33,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -89,7 +89,7 @@ fun QuickMenuScreen(
     val cornerFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { sizeFocus.requestFocus() }
     // Centre of the screen area the overlay does not use (same inputs as the overlay window).
-    val resources = LocalContext.current.resources
+    val resources = LocalResources.current
     val shiftPx = freeAreaShift(
         resources.displayMetrics.widthPixels,
         resources.displayMetrics.heightPixels,
