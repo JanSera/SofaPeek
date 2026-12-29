@@ -14,7 +14,6 @@
     <string name="permission_tv_ip_placeholder" translatable="false">[TV IP]</string>
     <string name="permission_settings_failed">This TV has no settings screen for this permission. Use the commands in the panel.</string>
     <string name="permission_not_granted">Permission not granted yet</string>
-    <string name="permission_ok">Permission OK</string>
     <string name="notification_channel_name">Camera overlay</string>
     <string name="notification_title">Camera overlay is running</string>
     <!-- Overlay window -->

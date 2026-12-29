@@ -13,7 +13,6 @@
     <string name="permission_panel_body">Některé televize s Google TV ho skrývají. Jednou spusťte tyto příkazy z počítače ve stejné síti:</string>
     <string name="permission_settings_failed">Tato televize nemá pro toto oprávnění obrazovku nastavení. Použijte příkazy z panelu.</string>
     <string name="permission_not_granted">Oprávnění zatím není udělené</string>
-    <string name="permission_ok">Oprávnění je v pořádku</string>
     <string name="notification_channel_name">Okno kamery</string>
     <string name="notification_title">Okno kamery je spuštěné</string>
     <!-- Overlay window -->

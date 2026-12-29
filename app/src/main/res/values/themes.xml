@@ -1,6 +1,9 @@
 <resources>
 
-    <style name="Theme.SofaPeek" parent="Theme.AppCompat.DayNight.NoActionBar" />
+    <style name="Theme.SofaPeek" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <!-- Dark from the first frame, also when the TV uses the light theme. -->
+        <item name="android:windowBackground">@color/peek_bg</item>
+    </style>
 
     <!-- Opaque on purpose: a translucent window over the Google TV home screen waits 5 s for the home to redraw. -->
     <style name="Theme.SofaPeek.QuickMenu" parent="Theme.SofaPeek">

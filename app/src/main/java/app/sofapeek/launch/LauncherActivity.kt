@@ -7,24 +7,20 @@ import android.provider.Settings
 import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Surface
-import androidx.tv.material3.Text
+import androidx.tv.material3.SurfaceDefaults
 import app.sofapeek.BuildConfig
-import app.sofapeek.R
 import app.sofapeek.app.App
 import app.sofapeek.camera.CameraConfig
 import app.sofapeek.onboarding.OverlayPermissionScreen
@@ -36,6 +32,7 @@ import app.sofapeek.settings.HideMode
 import app.sofapeek.settings.SettingsActivity
 import app.sofapeek.settings.SettingsRepository
 import app.sofapeek.settings.WindowSize
+import app.sofapeek.ui.theme.PeekBg
 import app.sofapeek.ui.theme.SofaPeekTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -62,16 +59,17 @@ class LauncherActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         settingsFailures = savedInstanceState?.getInt(STATE_FAILURES) ?: 0
         if (openQuickMenuNow(intent)) return
-        // A recreated instance routes again, so it never stays on a Permission OK screen.
+        // A recreated instance routes again, so it never stays on the empty screen.
         route(intent, savedInstanceState == null)
         setContent {
             SofaPeekTheme {
-                Surface(Modifier.fillMaxSize(), shape = RectangleShape) {
-                    if (granted) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(stringResource(R.string.permission_ok))
-                        }
-                    } else {
+                Surface(
+                    Modifier.fillMaxSize(),
+                    shape = RectangleShape,
+                    colors = SurfaceDefaults.colors(containerColor = PeekBg),
+                ) {
+                    // With the permission this activity only routes: an empty screen until the next one opens.
+                    if (!granted) {
                         OverlayPermissionScreen(
                             settingsFailures = settingsFailures,
                             onOpenSettings = ::openOverlaySettings,
