@@ -1,6 +1,6 @@
 # RTSP stream paths by vendor
 
-Collected on 2026-11-17 for M3-T5b ("Find stream paths"). Only rows with a source go into `camera/StreamPathCatalog.kt`. "fetched" = the page was read; "summary" = only a search summary was seen (re-check before relying on exact wording); "third-party" = not from the vendor.
+Collected on 2026-11-17 for the "Find stream paths" button. Only rows with a source go into `camera/StreamPathCatalog.kt`. "fetched" = the page was read; "summary" = only a search summary was seen (re-check before relying on exact wording); "third-party" = not from the vendor.
 
 ## Vendor sources
 
