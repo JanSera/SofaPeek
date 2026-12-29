@@ -55,6 +55,8 @@ android {
     lint {
         // A higher targetSdk changes how the system treats the app and needs its own test round.
         disable += "OldTargetApi"
+        // The TV banner needs one density only.
+        disable += "IconMissingDensityFolder"
     }
     buildFeatures {
         compose = true

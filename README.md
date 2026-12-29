@@ -1,8 +1,12 @@
 # SofaPeek
 
+<img src="docs/images/banner.svg" alt="SofaPeek logo: the letters are the cushions of a sofa" width="480">
+
 See your camera in a small window over whatever is playing on your Android TV or Google TV, and get an alert when there is sound or motion.
 
 The app plays an RTSP stream straight from a camera on your home network. No account, no cloud, no ads.
+
+![Camera window in the corner over a show](docs/images/overlay.jpg)
 
 > **Not a safety device.** This is a hobby project, not a certified baby monitor. Wi-Fi, the camera, the TV or the app can fail without warning. Do not rely on it as your only way to watch over a child.
 
@@ -16,6 +20,12 @@ The app plays an RTSP stream straight from a camera on your home network. No acc
 - **Automatic reconnect** with a clear offline state.
 - **Camera setup on the TV**, with a network scan, a search for common stream paths and a connection test.
 - **English and Czech.**
+
+| Alert | Quick menu |
+|---|---|
+| ![Window with a pulsing border and a "Sound detected" badge](docs/images/alert.jpg) | ![Quick menu with size, corner, Settings and Stop](docs/images/quick-menu.jpg) |
+
+<sub>Real screenshots of the app. The show and the nursery are AI-generated pictures.</sub>
 
 ## Requirements
 

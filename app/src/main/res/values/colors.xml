@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Colors for Views and XML themes. The values match ui/theme/Color.kt; change both. -->
 <resources>
+    <color name="peek_bg">#FF14171C</color>
     <color name="peek_bg_deep">#FF0E1013</color>
     <color name="peek_overlay_card">#EB101216</color>
     <color name="peek_overlay_pill">#BF101216</color>
