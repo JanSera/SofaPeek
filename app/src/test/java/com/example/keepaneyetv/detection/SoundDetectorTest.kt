@@ -7,7 +7,7 @@ import org.junit.Test
 
 class SoundDetectorTest {
     private val loud = -10f
-    private val quiet = -60f
+    private val quiet = -80f
     private val step = 50L
 
     /** Feeds [level] every 50 ms from [from] up to and including [to]. Returns trigger times. */
@@ -67,7 +67,7 @@ class SoundDetectorTest {
     }
 
     @Test fun lowAndHighDiffer() {
-        val level = -28f  // above medium and high thresholds, below low's -24
+        val level = -55f  // above medium and high thresholds, below low's -50
         assertTrue(feed(SoundDetector(DetectionConstants.SOUND_LOW), level, 0, 3_000).isEmpty())
         assertEquals(listOf(700L), feed(SoundDetector(DetectionConstants.SOUND_HIGH), level, 0, 700))
         assertFalse(feed(SoundDetector(DetectionConstants.SOUND_MEDIUM), level, 0, 1_000).isEmpty())

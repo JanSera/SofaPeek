@@ -22,9 +22,9 @@ object DetectionConstants {
 
     const val SOUND_FLOOR_DBFS = -96f
 
-    val SOUND_LOW = SoundParams(thresholdDbfs = -24f, minDurationMs = 1500, gapToleranceMs = 300, retriggerMs = 1000)
-    val SOUND_MEDIUM = SoundParams(thresholdDbfs = -30f, minDurationMs = 1000, gapToleranceMs = 300, retriggerMs = 1000)
-    val SOUND_HIGH = SoundParams(thresholdDbfs = -36f, minDurationMs = 700, gapToleranceMs = 300, retriggerMs = 1000)
+    val SOUND_LOW = SoundParams(thresholdDbfs = -50f, minDurationMs = 1500, gapToleranceMs = 300, retriggerMs = 1000)
+    val SOUND_MEDIUM = SoundParams(thresholdDbfs = -60f, minDurationMs = 1000, gapToleranceMs = 300, retriggerMs = 1000)
+    val SOUND_HIGH = SoundParams(thresholdDbfs = -68f, minDurationMs = 700, gapToleranceMs = 300, retriggerMs = 1000)
 
     const val MOTION_SAMPLE_INTERVAL_MS = 250L
     const val MOTION_FRAME_WIDTH = 64
