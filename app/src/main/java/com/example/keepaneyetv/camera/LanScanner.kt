@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger
 data class LanHost(val ip: String, val port: Int)
 
 /**
- * Find cameras (M3-T5b): TCP connect to the RTSP ports of every host in the TV's subnet, capped at
+ * Find cameras: TCP connect to the RTSP ports of every host in the TV's subnet, capped at
  * the /24 that contains the TV. Plain Kotlin, cancellable. Logs nothing.
  */
 class LanScanner(

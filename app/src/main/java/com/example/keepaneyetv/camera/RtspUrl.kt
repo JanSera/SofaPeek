@@ -25,20 +25,26 @@ data class RtspUrl(
             val pw = if (password.isNullOrEmpty()) "" else ":" + encode(password)
             encode(user) + pw + "@"
         }
-        return "rtsp://$info$host:$port$path"
+        return "rtsp://$info$host:$port${urlPath()}"
     }
 
     /** `rtsp://host:port/path`, for logs and storage. */
-    fun withoutUserInfo(): String = "rtsp://$host:$port$path"
+    fun withoutUserInfo(): String = "rtsp://$host:$port${urlPath()}"
 
     /** For the UI: the password is replaced by three bullets (U+2022). */
     fun masked(): String = when {
         user.isNullOrEmpty() -> withoutUserInfo()
-        password.isNullOrEmpty() -> "rtsp://$user@$host:$port$path"
-        else -> "rtsp://$user:•••@$host:$port$path"
+        password.isNullOrEmpty() -> "rtsp://$user@$host:$port${urlPath()}"
+        else -> "rtsp://$user:•••@$host:$port${urlPath()}"
     }
 
     override fun toString(): String = masked()
+
+    /** [path] as URL text: a `@` before the query is written `%40`, else [parse] would read user info. */
+    private fun urlPath(): String {
+        val queryStart = queryStart(path)
+        return path.substring(0, queryStart).replace("@", "%40") + path.substring(queryStart)
+    }
 
     companion object {
         const val DEFAULT_PORT = 554
@@ -52,6 +58,7 @@ data class RtspUrl(
          * `rtsp://admin:p@ss/w:rd@192.168.1.10/live` gives user `admin`, password `p@ss/w:rd`,
          * host `192.168.1.10`, path `/live`. User and password are percent-decoded
          * (`p%40ss` gives `p@ss`); a `%` not followed by two hex digits stays as it is.
+         * In the path before the query only `%40` is decoded (to `@`); the URL builders write it back.
          *
          * Host may be IPv4, a hostname, or IPv6 in brackets (`[fe80::1]:554`, brackets kept
          * in [host]). A missing port gives 554. A path without a leading `/` (query only)
@@ -64,8 +71,7 @@ data class RtspUrl(
                 return invalid(RtspUrlError.NotRtsp)
             }
             val rest = t.substring(schemeEnd + 3)
-            val queryStart = rest.indexOf('?').let { if (it < 0) rest.length else it }
-            val at = rest.substring(0, queryStart).lastIndexOf('@')
+            val at = rest.substring(0, queryStart(rest)).lastIndexOf('@')
 
             var user: String? = null
             var password: String? = null
@@ -82,7 +88,8 @@ data class RtspUrl(
 
             val pathStart = hostPart.indexOfFirst { it == '/' || it == '?' }.let { if (it < 0) hostPart.length else it }
             val hostPort = hostPart.substring(0, pathStart)
-            val path = hostPart.substring(pathStart)
+            val rawPath = hostPart.substring(pathStart)
+            val path = rawPath.substring(0, queryStart(rawPath)).replace("%40", "@") + rawPath.substring(queryStart(rawPath))
 
             val host: String
             val portText: String?
@@ -129,6 +136,9 @@ data class RtspUrl(
             val pw = if (u == null) null else password?.takeIf { it.isNotEmpty() }
             return RtspUrlResult.Ok(RtspUrl(h, port, p, u, pw))
         }
+
+        /** Index of the first `?`, or the length when there is none. */
+        private fun queryStart(s: String): Int = s.indexOf('?').let { if (it < 0) s.length else it }
 
         private fun invalid(reason: RtspUrlError) = RtspUrlResult.Invalid(reason)
 

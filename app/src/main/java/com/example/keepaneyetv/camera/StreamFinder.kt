@@ -18,7 +18,7 @@ sealed interface FindResult {
 typealias PathProbe = (host: String, port: Int, path: String, user: String?, password: String?, timeoutMs: Int) -> ProbeResult
 
 /**
- * Find stream paths (M3-T5b): tries the [StreamPathCatalog] main paths in order on one port.
+ * Find stream paths: tries the [StreamPathCatalog] main paths in order on one port.
  * The first found main wins, then its sub path is probed. Stops early when the first answer is
  * `Unauthorized` or `Unreachable`. When no path is found but some path answered `Unauthorized`,
  * the result is `WrongCredentials`. All probes together take at most [TOTAL_CAP_MS] by [now].

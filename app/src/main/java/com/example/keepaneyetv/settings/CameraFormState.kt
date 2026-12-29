@@ -12,9 +12,11 @@ enum class FormField { HOST, PORT, MAIN_PATH, SUB_PATH, MAIN_URL, SUB_URL, USER,
 enum class FormError { NotRtsp, MissingHost, BadPort, Malformed, PasswordRequired, Required }
 
 /**
- * Values of the camera form (UI_SPEC 4.9). Plain Kotlin, immutable: every change returns a copy.
+ * Values of the camera form. Plain Kotlin, immutable: every change returns a copy.
  *
  * Details mode uses [host], [port], [mainPath], [subPath]; URL mode uses [mainUrl], [subUrl].
+ * Details mode has one address for both streams, so a sub stream on another host or port
+ * can only be edited in URL mode.
  * [keptEncryptedPassword] and [keptPassword] hold the saved password; they are used while the
  * password field is empty. [reEnterPassword] is set when the saved password could not be decrypted.
  */
@@ -35,6 +37,14 @@ data class CameraFormState(
     val errors: Map<FormField, FormError> = emptyMap(),
 ) {
     val hasKeptPassword: Boolean get() = keptEncryptedPassword != null
+
+    /** False in URL mode when details mode could not hold both addresses; [switchMode] then does nothing. */
+    val canSwitchToDetails: Boolean
+        get() {
+            val main = (RtspUrl.parse(mainUrl) as? RtspUrlResult.Ok)?.url ?: return true
+            val sub = (RtspUrl.parse(subUrl) as? RtspUrlResult.Ok)?.url ?: return true
+            return sameAddress(main, sub)
+        }
 
     fun value(field: FormField): String = when (field) {
         FormField.HOST -> host
@@ -78,6 +88,7 @@ data class CameraFormState(
     /**
      * Switches between details and URL mode, converting the values with [RtspUrl].
      * When the values to convert are invalid, the mode stays and the errors are set.
+     * URL mode also stays when the sub URL has its own host or port ([canSwitchToDetails]).
      */
     fun switchMode(): CameraFormState = when (mode) {
         CameraFormMode.DETAILS -> {
@@ -104,6 +115,7 @@ data class CameraFormState(
                 s.mainUrl.isBlank() && s.subUrl.isBlank() ->
                     s.copy(mode = CameraFormMode.DETAILS, host = "", mainPath = "", subPath = "", errors = emptyMap())
                 errs.isNotEmpty() -> s.copy(errors = errs)
+                !s.canSwitchToDetails -> s.copy(errors = emptyMap())
                 else -> {
                     val main = ok(RtspUrl.parse(s.mainUrl))
                     val sub = if (s.subUrl.isBlank()) null else ok(RtspUrl.parse(s.subUrl))
@@ -124,6 +136,28 @@ data class CameraFormState(
     fun validate(): Map<FormField, FormError> {
         val errs = if (mode == CameraFormMode.DETAILS) detailsErrors() else urlErrors()
         return if (reEnterPassword && password.isEmpty()) errs + (FormField.PASSWORD to FormError.PasswordRequired) else errs
+    }
+
+    /**
+     * The values to keep when the activity is recreated; restore them with [restored]. The password
+     * is left out. A null entry is a text that could hold one (user info, or a URL that is not valid
+     * yet) and is not kept.
+     */
+    fun toSaved(): List<String?> =
+        listOf(mode.name) + SAVED_FIELDS.map { f -> value(f).takeIf { safeToSave(f, it) } }
+
+    /** This state (the initial one) with the values from [toSaved] put back. */
+    fun restored(saved: List<String?>): CameraFormState =
+        SAVED_FIELDS.zip(saved.drop(1)).fold(copy(mode = CameraFormMode.valueOf(saved.first()!!))) { s, (f, v) ->
+            if (v == null) s else s.update(f, v)
+        }
+
+    private fun safeToSave(field: FormField, text: String): Boolean = when (field) {
+        FormField.HOST -> '@' !in text
+        FormField.MAIN_URL, FormField.SUB_URL ->
+            text.isBlank() || ('@' !in text && RtspUrl.parse(text) is RtspUrlResult.Ok)
+        // A path or a name may hold a `@`, but not a whole URL with one.
+        else -> !("://" in text && '@' in text)
     }
 
     /** Errors that block Find stream paths (details mode): address, port, user and a password are needed. */
@@ -204,6 +238,8 @@ data class CameraFormState(
     override fun toString(): String = "CameraFormState(mode=$mode, host=$host, port=$port, user=$user)"
 
     companion object {
+        private val SAVED_FIELDS = FormField.entries - FormField.PASSWORD
+
         /** Fills the form from a saved camera. The password field stays empty. */
         fun fromCameraConfig(config: CameraConfig, decrypt: (String) -> String?): CameraFormState {
             val blob = config.encryptedPassword
@@ -219,6 +255,7 @@ data class CameraFormState(
                 ?: return base.copy(mode = CameraFormMode.URL, mainUrl = config.mainUrl, subUrl = config.subUrl ?: "")
             val sub = config.subUrl?.let { (RtspUrl.parse(it) as? RtspUrlResult.Ok)?.url }
             return base.copy(
+                mode = modeFor(main, sub),
                 host = main.host,
                 port = main.port.toString(),
                 mainPath = main.path,
@@ -233,6 +270,7 @@ data class CameraFormState(
             val m = (RtspUrl.parse(main) as? RtspUrlResult.Ok)?.url ?: return CameraFormState()
             val s = (RtspUrl.parse(sub) as? RtspUrlResult.Ok)?.url
             return CameraFormState(
+                mode = modeFor(m, s),
                 host = m.host,
                 port = m.port.toString(),
                 mainPath = m.path,
@@ -272,6 +310,13 @@ data class CameraFormState(
             val decoded = (RtspUrl.parse("rtsp://${info.replace("?", "%3F")}@h") as? RtspUrlResult.Ok)?.url ?: return null
             return rest.copy(user = decoded.user, password = decoded.password)
         }
+
+        private fun sameAddress(main: RtspUrl, sub: RtspUrl): Boolean =
+            main.host.equals(sub.host, ignoreCase = true) && main.port == sub.port
+
+        /** The mode that can show both streams without losing the sub address. */
+        private fun modeFor(main: RtspUrl, sub: RtspUrl?): CameraFormMode =
+            if (sub == null || sameAddress(main, sub)) CameraFormMode.DETAILS else CameraFormMode.URL
 
         private fun ok(r: RtspUrlResult): RtspUrl = (r as RtspUrlResult.Ok).url
 

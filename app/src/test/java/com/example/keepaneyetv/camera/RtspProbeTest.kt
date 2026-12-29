@@ -188,11 +188,11 @@ class RtspProbeTest {
     }
 
     @Test
-    fun logsOnlyHostPortPathAndStatus() {
+    fun logsOnlyTheStatus() {
         val challenge = "WWW-Authenticate: Digest realm=\"cam\", nonce=\"n1\""
         val conn = FakeConnection(response("401 Unauthorized", listOf(challenge)) + response("200 OK", body = sdp("H264")))
         probe(conn).describe("10.0.0.5", 554, "/stream1", "admin", "secretpw")
-        assertEquals(listOf("probe 10.0.0.5:554 /stream1 status=200"), logs)
+        assertEquals(listOf("probe status=200"), logs)
         assertTrue(logs.none { it.contains("secretpw") || it.contains("Authorization") || it.contains("@") })
     }
 }
