@@ -2,6 +2,8 @@
 
 <img src="docs/images/banner.svg" alt="SofaPeek logo: the letters are the cushions of a sofa" width="480">
 
+[![CI](https://github.com/JanSera/sofapeek/actions/workflows/ci.yml/badge.svg)](https://github.com/JanSera/sofapeek/actions/workflows/ci.yml)
+
 See your camera in a small window over whatever is playing on your Android TV or Google TV, and get an alert when there is sound or motion.
 
 The app plays an RTSP stream straight from a camera on your home network. No account, no cloud, no ads.
